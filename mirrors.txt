@@ -1,0 +1,18 @@
+# Список зеркал репозиториев ALT Linux
+# Формат: хост|директория дистрибутива|комментарий
+# Используется arm (--mirrors-file).
+# Каждый хост проверяется и по http, и по https.
+#
+# Проверка активности: bash check_mirrors.sh (если сохранён)
+# Дата обновления: 2026-12-02
+
+ftp.altlinux.org|/pub/distributions/ALTLinux|Официальное зеркало ALT Linux Team (Москва)
+mirror.yandex.ru|/altlinux|Яндекс
+mirror.datacenter.by|/pub/ALTLinux|Белтелеком (Минск, Беларусь)
+distrib-coffee.ipsl.jussieu.fr|/pub/linux/altlinux|IPSL (Париж, Франция)
+mirror.truenetwork.ru|/altlinux|TrueNetwork
+mirror.cs.msu.ru|/alt|МГУ им. Ломоносова
+mirror.eterfund.ru|/mirror.yandex.ru/altlinux|EterFund (зеркало Яндекса)
+mirror.mephi.ru|/ALTLinux|НИЯУ МИФИ (только http)
+download.basealt.ru|/pub/distributions/ALTLinux|Базальт СПО
+download.etersoft.ru|/pub/ALTLinux|Etersoft
