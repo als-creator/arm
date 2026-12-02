@@ -18,7 +18,7 @@ import (
 	"github.com/als-creator/alt_rate_mirrors/internal/tui"
 )
 
-var version = "1.0.1"
+var version = "1.0.2"
 
 func main() {
 	tr := i18n.New(i18n.Detect(""))

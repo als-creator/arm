@@ -148,7 +148,7 @@ Manual rollback: `./arm --rollback` or `b` in TUI.
 
 GitHub Actions workflow `.github/workflows/release.yml` is configured.
 Pushing a `v*` tag runs GoReleaser and publishes a release with binaries and
-archives for Linux (`amd64`, `arm64`) and `checksums.txt`.
+archives for Linux (`amd64`, `386`, `arm64`, `armv7`, `riscv64`, `ppc64le`, `loong64`) and `checksums.txt`.
 
 ```sh
 git tag v1.0.0
