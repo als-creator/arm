@@ -10,7 +10,16 @@ import (
 
 // Settings — сохраняемые между запусками настройки.
 type Settings struct {
-	Theme string `json:"theme,omitempty"`
+	Theme     string `json:"theme,omitempty"`
+	SaveTheme *bool  `json:"save_theme,omitempty"`
+}
+
+// SaveThemeEnabled возвращает true, если сохранение темы включено (по умолчанию true).
+func (s Settings) SaveThemeEnabled() bool {
+	if s.SaveTheme == nil {
+		return true
+	}
+	return *s.SaveTheme
 }
 
 func configPath() (string, error) {

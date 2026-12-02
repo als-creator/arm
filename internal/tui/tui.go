@@ -36,12 +36,13 @@ type Options struct {
 }
 
 type Runner struct {
-	tr      *i18n.Translator
-	app     *tview.Application
-	pages   *tview.Pages
-	version string
-	th      theme.Theme
-	themeID string
+	tr        *i18n.Translator
+	app       *tview.Application
+	pages     *tview.Pages
+	version   string
+	th        theme.Theme
+	themeID   string
+	saveTheme bool
 
 	headerTitle   *tview.TextView
 	headerStatus  *tview.TextView
@@ -76,15 +77,18 @@ type Runner struct {
 
 func Run(tr *i18n.Translator, opts Options) error {
 	st, _ := settings.Load()
-	th, ok := theme.Get(st.Theme)
-	if !ok {
-		th = theme.Default()
+	th := theme.Default()
+	if st.SaveThemeEnabled() {
+		if t, ok := theme.Get(st.Theme); ok {
+			th = t
+		}
 	}
 	app := tview.NewApplication()
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runner{
 		tr: tr, app: app, version: opts.Version, th: th, themeID: th.ID,
-		selected: map[string]bool{}, ctx: ctx, cancel: cancel, opts: opts,
+		saveTheme: st.SaveThemeEnabled(),
+		selected:  map[string]bool{}, ctx: ctx, cancel: cancel, opts: opts,
 	}
 	r.sys = sysinfo.Detect(opts.Branch, opts.Arch)
 	r.ms = mirrors.Default()
@@ -361,6 +365,12 @@ func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 			}
 			if hotkey(event) == 'j' {
 				moveList(r.themeList, 1)
+				return nil
+			}
+			if hotkey(event) == 's' {
+				r.toggleSaveTheme()
+				r.rebuild()
+				r.openThemeModal()
 				return nil
 			}
 		}
@@ -685,9 +695,23 @@ func (r *Runner) applyThemeChoice() {
 	}
 	r.themeID = themes[idx].ID
 	r.th = themes[idx]
-	_ = settings.Save(settings.Settings{Theme: r.themeID})
+	r.persistTheme()
 	r.rebuild()
 	r.closeModal()
+}
+
+func (r *Runner) persistTheme() {
+	v := r.saveTheme
+	st := settings.Settings{SaveTheme: &v}
+	if r.saveTheme {
+		st.Theme = r.themeID
+	}
+	_ = settings.Save(st)
+}
+
+func (r *Runner) toggleSaveTheme() {
+	r.saveTheme = !r.saveTheme
+	r.persistTheme()
 }
 
 func (r *Runner) rebuild() {
@@ -707,11 +731,18 @@ func (r *Runner) buildThemeModal() tview.Primitive {
 			break
 		}
 	}
+	saveState := r.tr.T("themeSaveOff")
+	if r.saveTheme {
+		saveState = r.tr.T("themeSaveOn")
+	}
+	hint := tview.NewTextView().SetDynamicColors(true).SetTextAlign(tview.AlignCenter).
+		SetText(fmt.Sprintf("[%s]%s[-]", r.th.Muted, r.tr.T("themeHint", saveState)))
+	hint.SetBackgroundColor(tcell.GetColor(r.th.ModalBg))
 	content := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(r.themeList, 0, 1, true).
-		AddItem(r.modalHint(), 1, 0, false)
+		AddItem(hint, 1, 0, false)
 	content.SetBackgroundColor(tcell.GetColor(r.th.ModalBg))
-	return centeredModal(newModalBox(content, r.tr.T("themeTitle"), r.th), 52, 16, r.th.Background)
+	return centeredModal(newModalBox(content, r.tr.T("themeTitle"), r.th), 60, 16, r.th.Background)
 }
 
 func (r *Runner) buildHelpModal() tview.Primitive {
