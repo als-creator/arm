@@ -120,8 +120,11 @@ var messages = map[string]msg{
 	"helpQuit":     {ru: "q / Esc — выход", en: "q / Esc — quit"},
 	"helpHint":     {ru: "Esc / h / q — закрыть", en: "Esc / h / q — close"},
 
-	"themeTitle": {ru: "Тема", en: "Theme"},
-	"modalHint":  {ru: "Enter — выбрать, Esc — отмена", en: "Enter — select, Esc — cancel"},
+	"themeTitle":   {ru: "Тема", en: "Theme"},
+	"modalHint":    {ru: "Enter — выбрать, Esc — отмена", en: "Enter — select, Esc — cancel"},
+	"themeSaveOn":  {ru: "сохранение: вкл", en: "save: on"},
+	"themeSaveOff": {ru: "сохранение: выкл", en: "save: off"},
+	"themeHint":    {ru: "Enter — выбрать, s — %s, Esc — отмена", en: "Enter — select, s — %s, Esc — cancel"},
 
 	"testing":              {ru: "Тестирование зеркал...", en: "Testing mirrors..."},
 	"testingN":             {ru: "Тестирование: %d/%d", en: "Testing: %d/%d"},
