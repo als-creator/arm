@@ -8,6 +8,8 @@ A TUI app for testing ALT Linux repository mirrors, ranking them by speed, and a
 
 ## Русский
 
+`arm` — Go-пакет/TUI-приложение на базе исходного скрипта `alt_rate_mirrors.sh`, переписанный на Go с мелкими доработками: TUI-интерфейс, рейтинг, мультивыбор зеркал, темы, хоткеи и тот же базовый функционал проверки/применения зеркал ALT Linux.
+
 ### Что делает
 
 - При запуске автоматически тестирует зеркала: проверяет полноту секций, свежесть индекса (`Last-Modified`) и скорость скачивания `pkglist.classic.xz`.
@@ -42,7 +44,11 @@ A TUI app for testing ALT Linux repository mirrors, ranking them by speed, and a
 ├── LICENSE                     # GPL-3.0-or-later
 ├── mirrors.txt                 # Внешний список зеркал (формат host|distdir|comment)
 ├── roadmap.txt                 # План задач, отслеживается git
+├── .goreleaser.yaml            # Конфигурация GoReleaser для релизных сборок
 ├── .gitignore                  # Игнорируемые файлы (arm, артефакты, CONTEXT.md и т.д.)
+├── .github/
+│   └── workflows/
+│       └── release.yml         # GitHub Actions: сборка релизных бинарников по тегу v*
 └── internal/
     ├── aptcfg/
     │   └── aptcfg.go           # Разбор sources.list.d, генерация конфига, apply/backup/rollback
@@ -141,9 +147,200 @@ make build
 
 Ручной откат: `./arm --rollback` или клавиша `b` в TUI.
 
+### Релизы
+
+В репозитории настроен GitHub Actions workflow `.github/workflows/release.yml`.
+Пуш тега `v*` запускает GoReleaser и публикует релиз с бинарниками и архивами
+для `linux/darwin/windows` (`amd64`, `arm64`), а также `checksums.txt`.
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Локальная проверка сборки релиза (без публикации):
+
+```sh
+goreleaser release --snapshot --clean
+```
+
+### Сборка пакета для репозитория ALT Linux
+
+Ниже — практический мануал по упаковке `arm` для ALT Linux. Перед работой
+сверяйтесь с официальной документацией ALT:
+
+- [Сборка пакета](https://www.altlinux.org/Сборка_пакета)
+- [Gear](https://www.altlinux.org/Gear)
+- [Hasher](https://www.altlinux.org/Hasher)
+- [Spec-файл](https://www.altlinux.org/Spec)
+
+#### 1. Подготовка окружения
+
+На ALT Linux установите инструменты сборки:
+
+```sh
+su -
+apt-get update
+apt-get install rpm-build gear hasher git-core golang
+# для работы hasher пользователь должен быть в группе hasher
+usermod -aG hasher <user>
+# затем перелогиниться
+```
+
+#### 2. Исходники и формат gear-репозитория
+
+ALT-пакеты обычно собираются из git-репозитория с gear. Минимальная структура:
+
+```text
+arm/
+├── .gear/
+│   ├── rules              # правила gear: как собирать tarball/патчи
+│   └── arm.spec           # spec-файл (может лежать и в корне, по rules)
+├── arm.spec               # альтернатива: spec в корне
+└── ... исходники ...
+```
+
+Пример `.gear/rules`:
+
+```text
+tar: .
+spec: .gear/arm.spec
+```
+
+Если spec лежит в корне репозитория, укажите `spec: arm.spec`.
+
+#### 3. Пример spec-файла
+
+Создайте `.gear/arm.spec` (адаптируйте Version/Release/changelog):
+
+```spec
+%define _unpackaged_files_terminate_build 1
+
+Name: arm
+Version: 1.0.0
+Release: alt1
+
+Summary: ALT Rate Mirrors - TUI for testing and applying ALT Linux mirrors
+Summary(ru_RU.UTF-8): ALT Rate Mirrors - TUI для тестирования и применения зеркал ALT Linux
+License: GPL-3.0-or-later
+Group: System/Configuration/Packaging
+Url: https://github.com/als-creator/arm
+Vcs: https://github.com/als-creator/arm.git
+
+Source: %name-%version.tar
+
+BuildRequires(pre): rpm-macros-golang
+BuildRequires: rpm-build-golang golang >= 1.25
+
+%description
+arm (ALT Rate Mirrors) is a Go TUI application for testing ALT Linux
+repository mirrors, ranking them by speed, and applying selected mirrors
+to /etc/apt/sources.list.d.
+
+%description -l ru_RU.UTF-8
+arm (ALT Rate Mirrors) - Go TUI-приложение для тестирования зеркал
+репозиториев ALT Linux, ранжирования по скорости и применения выбранных
+зеркал в /etc/apt/sources.list.d.
+
+%prep
+%setup
+
+%build
+export BUILDDIR="$PWD/.build"
+export IMPORT_PATH="%import_path"
+export GOPATH="$BUILDDIR:%go_path"
+%golang_prepare
+%golang_build .
+
+%install
+export BUILDDIR="$PWD/.build"
+export GOPATH="$BUILDDIR:%go_path"
+%golang_install
+# если нужно явное имя бинарника:
+# install -Dm755 .build/bin/arm %buildroot%_bindir/arm
+
+%files
+%doc README.md LICENSE
+%_bindir/arm
+
+%changelog
+* Wed Dec 02 2026 Your Name <you@altlinux.org> 1.0.0-alt1
+- Initial build for ALT Linux.
+```
+
+> Примечание: макросы `%golang_*` и `%import_path` зависят от
+> `rpm-macros-golang`/`rpm-build-golang` в ALT. Проверьте актуальные макросы
+> в `/usr/lib/rpm/macros.d/` или документации ALT Packaging.
+
+#### 4. Зависимости Go в сборке
+
+В hasher нет доступа к сети по умолчанию, поэтому `go mod download` во время
+сборки может не сработать. Типовые варианты:
+
+- **Вендоринг зависимостей**: выполнить `go mod vendor`, закоммитить/упаковать
+  `vendor/` и собирать с `GOFLAGS="-mod=vendor"` или через ALT golang macros.
+- **GEAR tarball с vendor**: сформировать исходный tarball, включающий `vendor/`.
+- **Использовать локальный/зеркальный прокси** в подготовленном окружении
+  (если политика сборки это допускает).
+
+Перед сборкой проверьте, какой вариант принят для Go-пакетов в целевом
+репозитории/ветке ALT.
+
+#### 5. Локальная сборка через gear + hasher
+
+Инициализируйте hasher (один раз):
+
+```sh
+hsh --initroot-only ~/.hasher
+```
+
+Соберите пакет из gear-репозитория:
+
+```sh
+# из корня git-репозитория с .gear/
+gear --hasher -- hsh --no-sisyphus-check ~/.hasher
+```
+
+Или классический вариант:
+
+```sh
+gear-hsh --no-sisyphus-check
+```
+
+Результат (RPM/SRPM) появится в каталоге hasher (`~/.hasher/repo/<arch>/RPMS.hasher/`).
+
+#### 6. Быстрая проверка spec/srpm
+
+Проверить сборку src.rpm:
+
+```sh
+gear --hasher -- hsh --no-sisyphus-check --buildsrc ~/.hasher
+```
+
+Проверить spec и зависимости перед отправкой в git.alt:
+
+```sh
+rpmlint .gear/arm.spec
+```
+
+#### 7. Публикация в git.alt / Sisphus
+
+Общий процесс ALT (упрощённо):
+
+1. Создать/получить задачу в bugzilla.altlinux.org (если требуется по процессу).
+2. Подготовить gear-репозиторий: `.gear/rules`, `.gear/arm.spec`, changelog.
+3. Создать подписанный тег версии: `git tag -s v1.0.0-alt1`.
+4. Отправить в git.altlinux.org/gears/a/arm.git (или ваш namespace по правилам ALT).
+5. Собрать/отправить задачу в Сизиф через `gear-buildreq`/task workflow, принятый в ALT.
+
+Актуальные правила именования, групп, changelog, сборки и отправки всегда
+проверяйте по документации ALT и политике репозитория Sisyphus.
+
 ---
 
 ## English
+
+`arm` is a Go TUI application based on the original `alt_rate_mirrors.sh` script, rewritten in Go with small improvements: TUI interface, ranking, multi-select mirror application, themes, hotkeys, and the same core ALT Linux mirror testing/apply functionality.
 
 ### What it does
 
@@ -179,7 +376,11 @@ make build
 ├── LICENSE                     # GPL-3.0-or-later
 ├── mirrors.txt                 # External mirror list (host|distdir|comment)
 ├── roadmap.txt                 # Task roadmap, tracked in git
+├── .goreleaser.yaml            # GoReleaser config for release builds
 ├── .gitignore                  # Ignored files (arm binary, artifacts, CONTEXT.md, etc.)
+├── .github/
+│   └── workflows/
+│       └── release.yml         # GitHub Actions: release binaries on v* tags
 └── internal/
     ├── aptcfg/
     │   └── aptcfg.go           # Parse sources.list.d, generate config, apply/backup/rollback
@@ -277,6 +478,193 @@ On apply:
 4. If `apt-get update` fails, configuration is auto-rolled back.
 
 Manual rollback: `./arm --rollback` or `b` in TUI.
+
+### Releases
+
+GitHub Actions workflow `.github/workflows/release.yml` is configured.
+Pushing a `v*` tag runs GoReleaser and publishes a release with binaries and
+archives for `linux/darwin/windows` (`amd64`, `arm64`) and `checksums.txt`.
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Local release build check (no publish):
+
+```sh
+goreleaser release --snapshot --clean
+```
+
+### Building a package for ALT Linux repository
+
+Below is a practical manual for packaging `arm` for ALT Linux. Before building,
+check the official ALT documentation:
+
+- [Building a package](https://www.altlinux.org/Сборка_пакета)
+- [Gear](https://www.altlinux.org/Gear)
+- [Hasher](https://www.altlinux.org/Hasher)
+- [Spec file](https://www.altlinux.org/Spec)
+
+#### 1. Environment setup
+
+On ALT Linux, install build tools:
+
+```sh
+su -
+apt-get update
+apt-get install rpm-build gear hasher git-core golang
+# hasher requires user membership in hasher group
+usermod -aG hasher <user>
+# re-login after that
+```
+
+#### 2. Sources and gear repository layout
+
+ALT packages are usually built from a git repository with gear. Minimal layout:
+
+```text
+arm/
+├── .gear/
+│   ├── rules              # gear rules: how to build tarball/patches
+│   └── arm.spec           # spec file (can also be in repo root per rules)
+├── arm.spec               # alternative: spec in root
+└── ... sources ...
+```
+
+Example `.gear/rules`:
+
+```text
+tar: .
+spec: .gear/arm.spec
+```
+
+If spec is in repository root, use `spec: arm.spec`.
+
+#### 3. Spec file example
+
+Create `.gear/arm.spec` (adapt Version/Release/changelog):
+
+```spec
+%define _unpackaged_files_terminate_build 1
+
+Name: arm
+Version: 1.0.0
+Release: alt1
+
+Summary: ALT Rate Mirrors - TUI for testing and applying ALT Linux mirrors
+Summary(ru_RU.UTF-8): ALT Rate Mirrors - TUI для тестирования и применения зеркал ALT Linux
+License: GPL-3.0-or-later
+Group: System/Configuration/Packaging
+Url: https://github.com/als-creator/arm
+Vcs: https://github.com/als-creator/arm.git
+
+Source: %name-%version.tar
+
+BuildRequires(pre): rpm-macros-golang
+BuildRequires: rpm-build-golang golang >= 1.25
+
+%description
+arm (ALT Rate Mirrors) is a Go TUI application for testing ALT Linux
+repository mirrors, ranking them by speed, and applying selected mirrors
+to /etc/apt/sources.list.d.
+
+%description -l ru_RU.UTF-8
+arm (ALT Rate Mirrors) - Go TUI-приложение для тестирования зеркал
+репозиториев ALT Linux, ранжирования по скорости и применения выбранных
+зеркал в /etc/apt/sources.list.d.
+
+%prep
+%setup
+
+%build
+export BUILDDIR="$PWD/.build"
+export IMPORT_PATH="%import_path"
+export GOPATH="$BUILDDIR:%go_path"
+%golang_prepare
+%golang_build .
+
+%install
+export BUILDDIR="$PWD/.build"
+export GOPATH="$BUILDDIR:%go_path"
+%golang_install
+
+%files
+%doc README.md LICENSE
+%_bindir/arm
+
+%changelog
+* Wed Dec 02 2026 Your Name <you@altlinux.org> 1.0.0-alt1
+- Initial build for ALT Linux.
+```
+
+> Note: `%golang_*` and `%import_path` macros depend on ALT's
+> `rpm-macros-golang` / `rpm-build-golang`. Check actual macros in
+> `/usr/lib/rpm/macros.d/` or ALT packaging docs.
+
+#### 4. Go dependencies during build
+
+Hasher has no network access by default, so `go mod download` during build may
+fail. Common options:
+
+- **Vendor dependencies**: run `go mod vendor`, include `vendor/` in sources,
+  build with `GOFLAGS="-mod=vendor"` or ALT golang macros.
+- **GEAR tarball with vendor**: create source tarball containing `vendor/`.
+- **Local/mirror proxy** in a prepared environment (if policy allows).
+
+Before building, check the accepted Go packaging approach for the target ALT
+repository/branch.
+
+#### 5. Local build with gear + hasher
+
+Initialize hasher (once):
+
+```sh
+hsh --initroot-only ~/.hasher
+```
+
+Build from gear repository:
+
+```sh
+# from git repo root containing .gear/
+gear --hasher -- hsh --no-sisyphus-check ~/.hasher
+```
+
+Or classic form:
+
+```sh
+gear-hsh --no-sisyphus-check
+```
+
+Resulting RPM/SRPM packages appear in hasher repo dir
+(`~/.hasher/repo/<arch>/RPMS.hasher/`).
+
+#### 6. Quick spec/srpm checks
+
+Build src.rpm:
+
+```sh
+gear --hasher -- hsh --no-sisyphus-check --buildsrc ~/.hasher
+```
+
+Check spec before sending to git.alt:
+
+```sh
+rpmlint .gear/arm.spec
+```
+
+#### 7. Publishing to git.alt / Sisyphus
+
+General ALT process (simplified):
+
+1. Create/get a task in bugzilla.altlinux.org (if required by process).
+2. Prepare gear repo: `.gear/rules`, `.gear/arm.spec`, changelog.
+3. Create a signed version tag: `git tag -s v1.0.0-alt1`.
+4. Push to git.altlinux.org/gears/a/arm.git (or your namespace per ALT rules).
+5. Build/submit task to Sisyphus via the accepted ALT workflow.
+
+Always verify current naming, group, changelog, build, and submission rules in
+official ALT documentation and Sisyphus policy.
 
 ## License
 
