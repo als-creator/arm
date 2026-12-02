@@ -4,7 +4,7 @@ TUI-приложение для тестирования зеркал репоз
 
 English version: [README.en.md](README.en.md)
 
-> Основан на исходном скрипте [`alt_rate_mirrors.sh`](https://github.com/als-creator/alt_rate_mirrors) — переписан на Go с мелкими доработками: TUI-интерфейс, рейтинг, мультивыбор зеркал, темы, хоткеи и тот же базовый функционал проверки/применения зеркал ALT Linux.
+> Go-приложение для ALT Linux. История идеи: исходный скрипт [`alt_rate_mirrors.sh`](https://github.com/als-creator/alt_rate_mirrors).
 
 ### Что делает
 
