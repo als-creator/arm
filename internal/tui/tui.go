@@ -232,7 +232,7 @@ func (r *Runner) render() {
 	if testing {
 		info += fmt.Sprintf("\n [%s]%s[-]", r.th.Highlight, r.tr.T("testingN", done, total))
 	} else if lastMsg != "" {
-		info += fmt.Sprintf("\n [%s]%s[-]", r.th.Download, tview.Escape(lastMsg))
+		info += fmt.Sprintf("\n [%s]%s[-]", r.th.Accent, tview.Escape(lastMsg))
 	} else if lastErr != "" {
 		info += fmt.Sprintf("\n [%s]%s[-]", r.th.Red, tview.Escape(lastErr))
 	} else {
@@ -281,7 +281,7 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 			age = r.tr.T("ageH", res.AgeHours)
 		}
 		status := r.tr.T("ok")
-		statusColor := r.th.Download
+		statusColor := r.th.Accent
 		if !res.OK {
 			status = res.Reason
 			if status == "" {
@@ -290,7 +290,7 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 			statusColor = r.th.Red
 		} else if res.Stale {
 			status = r.tr.T("stale")
-			statusColor = r.th.Upload
+			statusColor = r.th.Accent2
 		}
 		hostText := res.Mirror.Host
 		if res.Mirror.Comment != "" {
@@ -305,7 +305,7 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 			{fmt.Sprintf("%d", i+1), r.th.Muted, 0},
 			{hostText, r.th.Foreground, 1},
 			{res.Scheme, r.th.Muted, 0},
-			{speed, r.th.Download, 0},
+			{speed, r.th.Accent, 0},
 			{age, r.th.Muted, 0},
 			{tview.Escape(status), statusColor, 1},
 		}
