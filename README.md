@@ -148,7 +148,7 @@ make build
 
 В репозитории настроен GitHub Actions workflow `.github/workflows/release.yml`.
 Пуш тега `v*` запускает GoReleaser и публикует релиз с бинарниками и архивами
-для `linux/darwin/windows` (`amd64`, `arm64`), а также `checksums.txt`.
+для Linux (`amd64`, `arm64`), а также `checksums.txt`.
 
 ```sh
 git tag v1.0.0
