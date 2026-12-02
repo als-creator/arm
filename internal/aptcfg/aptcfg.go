@@ -175,14 +175,27 @@ func hostFromURL(u string) string {
 }
 
 // Elevate runs a shell command as root.
+// Supports sudo, doas, run0, su (like gofm privileged flow).
 func Elevate(cmd string) error {
 	if os.Geteuid() == 0 {
 		c := exec.Command("sh", "-c", cmd)
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		return c.Run()
 	}
-	if _, err := exec.LookPath("sudo"); err == nil {
-		c := exec.Command("sudo", "sh", "-c", cmd)
+	if p, err := exec.LookPath("sudo"); err == nil {
+		c := exec.Command(p, "sh", "-c", cmd)
+		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		c.Stdin = os.Stdin
+		return c.Run()
+	}
+	if p, err := exec.LookPath("doas"); err == nil {
+		c := exec.Command(p, "sh", "-c", cmd)
+		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		c.Stdin = os.Stdin
+		return c.Run()
+	}
+	if p, err := exec.LookPath("run0"); err == nil {
+		c := exec.Command(p, "sh", "-c", cmd)
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		c.Stdin = os.Stdin
 		return c.Run()
@@ -193,7 +206,7 @@ func Elevate(cmd string) error {
 		c.Stdin = os.Stdin
 		return c.Run()
 	}
-	return fmt.Errorf("не найден sudo/su для повышения прав")
+	return fmt.Errorf("не найден sudo/doas/run0/su для повышения прав")
 }
 
 // Apply пишет файлы в dir, делая бэкап. Возвращает путь бэкапа.
