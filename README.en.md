@@ -4,7 +4,7 @@ TUI app for testing ALT Linux repository mirrors, ranking them by speed, and app
 
 Русская версия: [README.md](README.md)
 
-> Based on the original [`alt_rate_mirrors.sh`](https://github.com/als-creator/alt_rate_mirrors) script — rewritten in Go with small improvements: TUI interface, ranking, multi-select mirror application, themes, hotkeys, and the same core ALT Linux mirror testing/apply functionality.
+> Go application for ALT Linux. Idea history: original script [`alt_rate_mirrors.sh`](https://github.com/als-creator/alt_rate_mirrors).
 
 ### What it does
 
