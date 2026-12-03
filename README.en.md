@@ -40,7 +40,6 @@ TUI app for testing ALT Linux repository mirrors, ranking them by speed, and app
 ├── README.en.md                # Documentation (English)
 ├── LICENSE                     # GPL-3.0-or-later
 ├── mirrors.txt                 # External mirror list (host|distdir|comment)
-├── roadmap.txt                 # Task roadmap, tracked in git
 ├── .goreleaser.yaml            # GoReleaser config for release builds
 ├── .gitignore                  # Ignored files (arm binary, artifacts, CONTEXT.md, etc.)
 ├── .github/
@@ -151,8 +150,8 @@ Pushing a `v*` tag runs GoReleaser and publishes a release with binaries and
 archives for Linux (`amd64`, `386`, `arm64`, `armv7`, `riscv64`, `ppc64le`, `loong64`) and `checksums.txt`.
 
 ```sh
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 Local release build check (no publish):
