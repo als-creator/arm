@@ -93,8 +93,8 @@ The default list includes `mirror.yandex.ru`.
 Requires Go 1.25+.
 
 ```sh
-git clone git@github.com:als-creator/alt_rate_mirrors.git
-cd alt_rate_mirrors
+git clone git@github.com:als-creator/arm.git
+cd arm
 go build -trimpath -ldflags="-s -w" -o arm .
 ./arm
 ```

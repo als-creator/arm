@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/als-creator/alt_rate_mirrors/internal/mirrors"
+	"github.com/als-creator/arm/internal/mirrors"
 )
 
 // Result — результат теста одного кандидата (зеркало+протокол).

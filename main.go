@@ -10,12 +10,12 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/als-creator/alt_rate_mirrors/internal/aptcfg"
-	"github.com/als-creator/alt_rate_mirrors/internal/i18n"
-	"github.com/als-creator/alt_rate_mirrors/internal/mirrors"
-	"github.com/als-creator/alt_rate_mirrors/internal/probe"
-	"github.com/als-creator/alt_rate_mirrors/internal/sysinfo"
-	"github.com/als-creator/alt_rate_mirrors/internal/tui"
+	"github.com/als-creator/arm/internal/aptcfg"
+	"github.com/als-creator/arm/internal/i18n"
+	"github.com/als-creator/arm/internal/mirrors"
+	"github.com/als-creator/arm/internal/probe"
+	"github.com/als-creator/arm/internal/sysinfo"
+	"github.com/als-creator/arm/internal/tui"
 )
 
 var version = "1.0.2"

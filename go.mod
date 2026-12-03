@@ -1,4 +1,4 @@
-module github.com/als-creator/alt_rate_mirrors
+module github.com/als-creator/arm
 
 go 1.25.0
 
