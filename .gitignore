@@ -14,6 +14,7 @@ coverage.*
 /.cache/
 
 # Рабочие файлы
+roadmap.txt
 CONTEXT.md
 AGENTS.md
 FORK.md
