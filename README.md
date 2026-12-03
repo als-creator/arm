@@ -40,7 +40,6 @@ English version: [README.en.md](README.en.md)
 ├── README.en.md                # Documentation (English)
 ├── LICENSE                     # GPL-3.0-or-later
 ├── mirrors.txt                 # Внешний список зеркал (формат host|distdir|comment)
-├── roadmap.txt                 # План задач, отслеживается git
 ├── .goreleaser.yaml            # Конфигурация GoReleaser для релизных сборок
 ├── .gitignore                  # Игнорируемые файлы (arm, артефакты, CONTEXT.md и т.д.)
 ├── .github/
@@ -151,8 +150,8 @@ make build
 для Linux (`amd64`, `386`, `arm64`, `armv7`, `riscv64`, `ppc64le`, `loong64`), а также `checksums.txt`.
 
 ```sh
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 Локальная проверка сборки релиза (без публикации):
