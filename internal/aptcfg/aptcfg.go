@@ -45,11 +45,12 @@ func isManagedRelPath(rp string) bool {
 	return i > 1 && i < len(l) && l[i] == '/'
 }
 
-func parseRPM(line string) (label, url, relpath, comps string, ok bool) {
+func parseRPM(line string) (typ, label, url, relpath, comps string, ok bool) {
 	fields := strings.Fields(line)
-	if len(fields) < 4 || fields[0] != "rpm" {
-		return "", "", "", "", false
+	if len(fields) < 4 || (fields[0] != "rpm" && fields[0] != "rpm-src") {
+		return "", "", "", "", "", false
 	}
+	typ = fields[0]
 	idx := 1
 	if strings.HasPrefix(fields[idx], "[") {
 		label = fields[idx]
@@ -58,23 +59,22 @@ func parseRPM(line string) (label, url, relpath, comps string, ok bool) {
 		label = "[alt]"
 	}
 	if idx >= len(fields) {
-		return "", "", "", "", false
+		return "", "", "", "", "", false
 	}
 	url = fields[idx]
 	idx++
-	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		return "", "", "", "", false
-	}
 	if idx >= len(fields) {
-		return "", "", "", "", false
+		return "", "", "", "", "", false
 	}
 	relpath = fields[idx]
 	idx++
 	if idx < len(fields) {
 		comps = strings.Join(fields[idx:], " ")
 	}
-	return label, url, relpath, comps, true
+	return typ, label, url, relpath, comps, true
 }
+
+func normalizeURL(u string) string { return strings.TrimRight(strings.TrimSpace(u), "/") }
 
 // Parse читает управляемые rpm-строки из dir/*.list.
 func Parse(dir string) (Config, error) {
@@ -96,8 +96,8 @@ func Parse(dir string) (Config, error) {
 			if strings.TrimSpace(raw) == "" {
 				continue
 			}
-			label, u, rp, comps, ok := parseRPM(raw)
-			if !ok || !isManagedRelPath(rp) {
+			_, label, u, rp, comps, ok := parseRPM(raw)
+			if !ok || !strings.HasPrefix(u, "http") || !isManagedRelPath(rp) {
 				continue
 			}
 			cfg.Lines = append(cfg.Lines, Line{
@@ -182,6 +182,69 @@ func hostFromURL(u string) string {
 		return u[:i]
 	}
 	return u
+}
+
+// SourceWarning — предупреждение о legacy /etc/apt/sources.list.
+type SourceWarning struct {
+	Kind    string // "legacy", "duplicate", "conflict", "cdrom"
+	File    string
+	Line    string
+	RelPath string
+	Detail  string
+}
+
+// CheckLegacySourcesList проверяет /etc/apt/sources.list на дубли/расхождения
+// с управляемыми строками из cfg (sources.list.d). Не переписывает файл.
+func CheckLegacySourcesList(path string, cfg Config) []SourceWarning {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	type key struct{ typ, relpath, comps string }
+	managed := map[key]Line{}
+	for _, l := range cfg.Lines {
+		t, _, _, rp, comps, ok := parseRPM(l.Raw)
+		if !ok {
+			t = "rpm"
+		}
+		managed[key{t, rp, comps}] = l
+	}
+	var warns []SourceWarning
+	hasCDROM := false
+	for _, raw := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		trim := strings.TrimSpace(raw)
+		if trim == "" || strings.HasPrefix(trim, "#") {
+			continue
+		}
+		typ, _, u, rp, comps, ok := parseRPM(trim)
+		if !ok {
+			// active cdrom/file rpm?
+			f := strings.Fields(trim)
+			if len(f) >= 3 && f[0] == "rpm" {
+				if strings.HasPrefix(f[1], "cdrom:") || strings.HasPrefix(f[1], "file:") || (len(f) > 2 && (strings.HasPrefix(f[2], "cdrom:") || strings.HasPrefix(f[2], "file:"))) {
+					hasCDROM = true
+				}
+			}
+			continue
+		}
+		if !isManagedRelPath(rp) {
+			continue
+		}
+		k := key{typ, rp, comps}
+		if m, exists := managed[k]; exists {
+			if normalizeURL(u) == normalizeURL(m.URL) {
+				warns = append(warns, SourceWarning{Kind: "duplicate", File: path, Line: trim, RelPath: rp, Detail: m.File})
+			} else {
+				warns = append(warns, SourceWarning{Kind: "conflict", File: path, Line: trim, RelPath: rp, Detail: m.URL + " vs " + u})
+			}
+		} else {
+			warns = append(warns, SourceWarning{Kind: "legacy", File: path, Line: trim, RelPath: rp, Detail: "управляемая ALT-строка вне sources.list.d"})
+		}
+	}
+	if hasCDROM {
+		warns = append(warns, SourceWarning{Kind: "cdrom", File: path, Detail: "активный cdrom/file источник — проверьте, не конфликтует с сетевыми зеркалами"})
+	}
+	return warns
 }
 
 // Elevate runs a shell command as root.
