@@ -487,6 +487,17 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 		}
 		b.WriteString(fmt.Sprintf("[%s]Host:[-] %s  [%s]Dist:[-] %s\n", r.th.Muted, tview.Escape(res.Mirror.Host), r.th.Muted, tview.Escape(res.Mirror.DistDir)))
 		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s  [%s]%s:[-] %s  [%s]%s:[-] %s  [%s]%s:[-] %s\n", r.th.Muted, r.tr.T("detailsProto"), proto, r.th.Muted, r.tr.T("colSpeed"), speed, r.th.Muted, r.tr.T("colAge"), age, r.th.Muted, r.tr.T("detailsStale"), stale))
+		if !res.OldestModTime.IsZero() {
+			lm := res.OldestModTime.UTC().Format("2006-01-02 15:04 UTC")
+			if !res.NewestModTime.IsZero() && !res.NewestModTime.Equal(res.OldestModTime) {
+				lm = res.OldestModTime.UTC().Format("2006-01-02 15:04") + " .. " + res.NewestModTime.UTC().Format("2006-01-02 15:04 UTC")
+			}
+			label := "Last-Modified"
+			if r.tr.Lang() == i18n.RU {
+				label = "Last-Modified (min..max)"
+			}
+			b.WriteString(fmt.Sprintf("[%s]%s:[-] %s\n", r.th.Muted, label, lm))
+		}
 		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s/%s  [%s]Comment:[-] %s\n", r.th.Muted, r.tr.T("detailsBranch"), tview.Escape(branchType), tview.Escape(r.sys.Arch), r.th.Muted, tview.Escape(res.Mirror.Comment)))
 	}
 
@@ -1277,6 +1288,8 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		if parallel > 32 {
 			parallel = 32
 		}
+		// Если параметры теста изменились — перезапускаем тест с новыми настройками.
+		needRetest := r.opts.AllowStale != allowStale || r.opts.MaxAgeHours != maxAge || r.opts.MaxTime != maxTime || r.opts.Parallel != parallel
 		r.mouseEnabled = mouse
 		r.saveTheme = saveTheme
 		r.opts.AllowStale = allowStale
@@ -1298,6 +1311,9 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		}
 		_ = settings.Save(st)
 		r.closeModal()
+		if needRetest {
+			r.startTest()
+		}
 	})
 	cancelLabel := "Отмена"
 	if r.tr.Lang() == i18n.EN {

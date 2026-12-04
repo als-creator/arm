@@ -27,8 +27,10 @@ type Result struct {
 	SpeedMBs          float64
 	ConnSec           float64
 	Bytes             int64
-	AgeHours          int // oldest section age (worst)
-	AgeHoursNewest    int // newest section age (best), when known
+	AgeHours          int       // oldest section age (worst)
+	AgeHoursNewest    int       // newest section age (best), when known
+	OldestModTime     time.Time // oldest Last-Modified across relpaths
+	NewestModTime     time.Time // newest Last-Modified across relpaths
 	Reason            string
 }
 
@@ -178,6 +180,8 @@ func testOne(ctx context.Context, client *http.Client, m mirrors.Mirror, scheme 
 			res.FreshnessMismatch = true
 		}
 		// возраст считаем по самой старой секции (худший случай)
+		res.OldestModTime = minT
+		res.NewestModTime = maxT
 		res.AgeHours = int(time.Since(minT).Hours())
 		res.AgeHoursNewest = int(time.Since(maxT).Hours())
 		if res.AgeHours > opt.MaxAgeHours {
