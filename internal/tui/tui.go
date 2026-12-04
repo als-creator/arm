@@ -220,16 +220,27 @@ func (r *Runner) mainBuild() {
 }
 
 func (r *Runner) mainFlex() tview.Primitive {
+	// Высота таблицы: заголовок + все строки зеркал + рамка.
+	// Ограничиваем, чтобы панель деталей тоже получила достаточно места.
+	tableH := len(r.ms) + 3
+	if tableH < 6 {
+		tableH = 6
+	}
+	if tableH > 16 {
+		tableH = 16
+	}
+	// Высота деталей: достаточно для графика, инфо о зеркале, легенды и особенностей.
+	detailH := 14
 	var content tview.Primitive
 	switch r.layout {
 	case 1: // table + details bottom
 		content = tview.NewFlex().SetDirection(tview.FlexRow).
-			AddItem(r.table, 0, 2, true).
-			AddItem(r.detailView, 7, 0, false)
+			AddItem(r.table, tableH, 0, true).
+			AddItem(r.detailView, detailH, 1, false)
 	case 2: // table + details right
 		content = tview.NewFlex().SetDirection(tview.FlexColumn).
-			AddItem(r.table, 0, 2, true).
-			AddItem(r.detailView, 0, 1, false)
+			AddItem(r.table, 0, 3, true).
+			AddItem(r.detailView, 0, 2, false)
 	default: // table only
 		content = r.table
 	}
