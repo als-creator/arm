@@ -32,7 +32,17 @@ type Config struct {
 
 func isManagedRelPath(rp string) bool {
 	l := strings.ToLower(rp)
-	return strings.HasPrefix(l, "sisyphus/") || strings.HasPrefix(l, "p")
+	if strings.HasPrefix(l, "sisyphus/") {
+		return true
+	}
+	if len(l) < 2 || l[0] != 'p' {
+		return false
+	}
+	i := 1
+	for i < len(l) && l[i] >= '0' && l[i] <= '9' {
+		i++
+	}
+	return i > 1 && i < len(l) && l[i] == '/'
 }
 
 func parseRPM(line string) (label, url, relpath, comps string, ok bool) {
