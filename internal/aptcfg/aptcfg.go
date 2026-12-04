@@ -31,6 +31,8 @@ type Config struct {
 	RelPaths []string
 }
 
+// isManagedRelPath ограничивает управляемые пути ALT: sisyphus/* и pN/*.
+// Это предотвращает случайный захват нестандартных/ports путей.
 func isManagedRelPath(rp string) bool {
 	l := strings.ToLower(rp)
 	if strings.HasPrefix(l, "sisyphus/") {
@@ -46,6 +48,8 @@ func isManagedRelPath(rp string) bool {
 	return i > 1 && i < len(l) && l[i] == '/'
 }
 
+// parseRPM разбирает rpm/rpm-src строку ALT sources.list.
+// Формат: rpm [label] URL relpath comps...
 func parseRPM(line string) (typ, label, url, relpath, comps string, ok bool) {
 	fields := strings.Fields(line)
 	if len(fields) < 4 || (fields[0] != "rpm" && fields[0] != "rpm-src") {
@@ -75,6 +79,7 @@ func parseRPM(line string) (typ, label, url, relpath, comps string, ok bool) {
 	return typ, label, url, relpath, comps, true
 }
 
+// normalizeURL убирает завершающий слэш для сравнения URL.
 func normalizeURL(u string) string { return strings.TrimRight(strings.TrimSpace(u), "/") }
 
 // Parse читает управляемые rpm-строки из dir/*.list.
@@ -212,6 +217,7 @@ func normalizeMirrorURL(raw string) (string, error) {
 	return u.Scheme + "://" + u.Host + strings.TrimRight(p, "/"), nil
 }
 
+// hostFromURL извлекает host из URL для человекочитаемых заголовков в конфиге.
 func hostFromURL(u string) string {
 	u = strings.TrimPrefix(u, "https://")
 	u = strings.TrimPrefix(u, "http://")

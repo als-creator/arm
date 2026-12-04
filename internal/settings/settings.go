@@ -31,6 +31,7 @@ func (s Settings) MouseEnabledOn() bool {
 	return *s.MouseEnabled
 }
 
+// configPath возвращает путь к пользовательскому config.json в XDG config dir.
 func configPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {

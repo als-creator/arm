@@ -83,6 +83,7 @@ type Runner struct {
 	opts       Options
 }
 
+// Run запускает TUI: загружает настройки, строит UI, стартует автотест и блокирует до выхода.
 func Run(tr *i18n.Translator, opts Options) error {
 	st, _ := settings.Load()
 	th := theme.Default()
@@ -128,6 +129,7 @@ func Run(tr *i18n.Translator, opts Options) error {
 	return err
 }
 
+// initConfig читает текущий APT-конфиг; если управляемых строк нет, строит дефолт по ветке/арх.
 func (r *Runner) initConfig() {
 	dir := r.opts.SourcesDir
 	if dir == "" {
@@ -144,6 +146,7 @@ func (r *Runner) initConfig() {
 	r.legacyWarnings = aptcfg.CheckLegacySourcesList("/etc/apt/sources.list", r.cfg)
 }
 
+// build собирает корневые страницы TUI (main/themes/options/help/msg).
 func (r *Runner) build() *tview.Pages {
 	header := r.buildHeader()
 	r.mainBuild()
@@ -246,6 +249,7 @@ func (r *Runner) buildFooter() tview.Primitive {
 	return f
 }
 
+// render обновляет виджеты по текущему состоянию (под мутабельным lock только чтение состояния).
 func (r *Runner) render() {
 	r.mu.Lock()
 	sys := r.sys
@@ -602,6 +606,7 @@ func (r *Runner) footerText() string {
 	return strings.Join(parts, " ")
 }
 
+// handleKey — глобальный обработчик клавиш; нормализует хоткеи через hotkey().
 func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	if r.modalOpen {
 		if event.Key() == tcell.KeyEscape || hotkey(event) == 'q' || hotkey(event) == 'h' {
@@ -706,6 +711,7 @@ func moveList(list *tview.List, delta int) {
 	list.SetCurrentItem(i)
 }
 
+// startTest запускает асинхронный тест зеркал; предыдущий тест отменяется через testCancel.
 func (r *Runner) startTest() {
 	r.mu.Lock()
 	if r.testCancel != nil {
@@ -785,11 +791,13 @@ func (r *Runner) startTest() {
 	}()
 }
 
+// toggleCurrent переключает выбор текущей строки таблицы.
 func (r *Runner) toggleCurrent() {
 	row, _ := r.table.GetSelection()
 	r.toggleRow(row)
 }
 
+// toggleRow переключает выбор зеркала по строке таблицы (только рабочие зеркала).
 func (r *Runner) toggleRow(row int) {
 	if row <= 0 {
 		return
@@ -810,6 +818,7 @@ func (r *Runner) toggleRow(row int) {
 	r.render()
 }
 
+// selectAll выбирает или снимает выбор со всех рабочих зеркал.
 func (r *Runner) selectAll(v bool) {
 	r.mu.Lock()
 	for _, res := range r.results {
@@ -833,6 +842,7 @@ func (r *Runner) selectedURLs() []string {
 	return urls
 }
 
+// applySelected проверяет выбор/безопасность/доступность, затем применяет конфиг с бэкапом и rollback.
 func (r *Runner) applySelected() {
 	urls := r.selectedURLs()
 	if len(urls) == 0 {
@@ -936,6 +946,7 @@ func (r *Runner) applySelected() {
 	r.showMsg(r.tr.T("applyOk", backup), false)
 }
 
+// doRollback восстанавливает последний бэкап sources.list.d.
 func (r *Runner) doRollback() {
 	dir := r.cfg.Dir
 	var rbErr error
@@ -1000,6 +1011,7 @@ func (r *Runner) openHelpModal() {
 	r.pages.ShowPage("help")
 }
 
+// closeModal закрывает активную модалку и возвращает фокус в таблицу.
 func (r *Runner) closeModal() {
 	if r.activeModal == "themes" {
 		// restore if not applied - we apply on enter; on esc keep current
@@ -1058,6 +1070,7 @@ func (r *Runner) cycleLayout() {
 	r.rebuild()
 }
 
+// rebuild пересобирает UI (после смены темы/макета) и восстанавливает фокус/выбор.
 func (r *Runner) rebuild() {
 	row, _ := r.table.GetSelection()
 	// rebuild UI with new theme/layout

@@ -130,6 +130,10 @@ func baseURL(scheme string, m mirrors.Mirror) string {
 	return scheme + "://" + m.Host + m.DistDir
 }
 
+// testOne проверяет одно зеркало+протокол:
+// 1) полнота всех relpath (pkglist.classic.xz доступен),
+// 2) свежесть по Last-Modified всех relpath,
+// 3) скорость скачивания основного pkglist.classic.xz.
 func testOne(ctx context.Context, client *http.Client, m mirrors.Mirror, scheme string, relpaths []string, opt Options) Result {
 	base := baseURL(scheme, m)
 	res := Result{Mirror: m, Scheme: scheme, URL: base}
@@ -211,6 +215,7 @@ type speedResult struct {
 	elapsed time.Duration
 }
 
+// probeRange делает лёгкий Range-запрос для проверки наличия файла и чтения Last-Modified.
 func probeRange(ctx context.Context, client *http.Client, url string, timeout time.Duration) (bool, time.Time, string) {
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -238,6 +243,7 @@ func probeRange(ctx context.Context, client *http.Client, url string, timeout ti
 	return true, lm, ""
 }
 
+// measureSpeed скачивает файл до maxTime и возвращает объём/время для расчёта MB/s.
 func measureSpeed(ctx context.Context, client *http.Client, url string, maxTime time.Duration) (speedResult, float64, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, maxTime)
 	defer cancel()
@@ -281,6 +287,7 @@ func measureSpeed(ctx context.Context, client *http.Client, url string, maxTime 
 	return speedResult{n: n, elapsed: time.Since(start)}, conn, nil
 }
 
+// rank фильтрует нерабочие/устаревшие (если !allowStale), дедуплицирует по хосту и сортирует по скорости.
 func rank(results []Result, allowStale bool) []Result {
 	// filter ok+complete (+stale policy)
 	var ok []Result
@@ -372,6 +379,7 @@ func DedupForDisplay(results []Result) []Result {
 	return out
 }
 
+// betterForDisplay выбирает лучший результат для отображения одного хоста.
 func betterForDisplay(a, b Result) bool {
 	if a.OK != b.OK {
 		return a.OK

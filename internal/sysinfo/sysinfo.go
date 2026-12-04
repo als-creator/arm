@@ -18,6 +18,7 @@ type Info struct {
 }
 
 // Detect определяет систему, ветку и архитектуру.
+// override используется для --branch/--arch и тестов; пустые значения — автоопределение.
 func Detect(branchOverride, archOverride string) Info {
 	info := Info{}
 	info.IsALT, info.Name = detectALT()
@@ -26,6 +27,7 @@ func Detect(branchOverride, archOverride string) Info {
 	return info
 }
 
+// detectALT проверяет признаки ALT Linux через /etc/altrelease и /etc/os-release.
 func detectALT() (bool, string) {
 	name := ""
 	if data, err := os.ReadFile("/etc/altrelease"); err == nil {
@@ -48,6 +50,7 @@ func detectALT() (bool, string) {
 	return isALT, name
 }
 
+// detectBranch определяет ветку (sisyphus/p10/p11/...) через rpm macro или altrelease.
 func detectBranch(override string) string {
 	if override != "" {
 		return strings.ToLower(override)
@@ -72,6 +75,7 @@ func detectBranch(override string) string {
 	return "sisyphus"
 }
 
+// detectArch определяет архитектуру через rpm macro, с fallback на runtime.GOARCH.
 func detectArch(override string) string {
 	if override != "" {
 		return override

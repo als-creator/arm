@@ -2,6 +2,7 @@
 package theme
 
 // Theme — полный набор цветов интерфейса.
+// Поля соответствуют ролям в TUI; значения — hex-цвета tcell.
 type Theme struct {
 	ID         string
 	Name       string
@@ -72,8 +73,10 @@ var all = []Theme{
 	},
 }
 
+// All возвращает копию списка тем, чтобы вызывающий не мог мутировать глобальный срез.
 func All() []Theme { return append([]Theme(nil), all...) }
 
+// Get ищет тему по ID.
 func Get(id string) (Theme, bool) {
 	for _, t := range all {
 		if t.ID == id {
@@ -83,8 +86,10 @@ func Get(id string) (Theme, bool) {
 	return Theme{}, false
 }
 
+// Default возвращает базовую тему.
 func Default() Theme { t, _ := Get("classic"); return t }
 
+// Next циклически переключает тему.
 func Next(current string) Theme {
 	for i, t := range all {
 		if t.ID == current {
