@@ -93,6 +93,7 @@ func Run(tr *i18n.Translator, opts Options) error {
 	r := &Runner{
 		tr: tr, app: app, version: opts.Version, th: th, themeID: th.ID,
 		saveTheme: st.SaveThemeEnabled(),
+		layout:    1,
 		selected:  map[string]bool{}, ctx: ctx, cancel: cancel, opts: opts,
 	}
 	r.sys = sysinfo.Detect(opts.Branch, opts.Arch)
@@ -192,7 +193,7 @@ func (r *Runner) mainBuild() {
 	r.statusBar = tview.NewTextView().SetDynamicColors(true).SetWrap(false)
 	r.statusBar.SetBackgroundColor(tcell.GetColor(r.th.Background))
 
-	r.detailView = tview.NewTextView().SetDynamicColors(true).SetWrap(true)
+	r.detailView = tview.NewTextView().SetDynamicColors(true).SetWrap(true).SetScrollable(true)
 	r.detailView.SetBorder(true).SetTitle(" " + r.tr.T("detailsTitle") + " ").
 		SetTitleAlign(tview.AlignCenter).SetTitleColor(tcell.GetColor(r.th.Highlight)).
 		SetBorderColor(tcell.GetColor(r.th.Borders))
@@ -293,60 +294,119 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 	if r.detailView == nil {
 		return
 	}
-	row, _ := r.table.GetSelection()
-	idx := row - 1
-	if idx < 0 || idx >= len(results) {
-		r.detailView.SetText("[" + r.th.Muted + "]" + r.tr.T("detailsNone") + "[-]")
-		return
+	var b strings.Builder
+
+	// Bar chart of working mirrors by speed
+	type row struct {
+		host  string
+		speed float64
+		ok    bool
 	}
-	res := results[idx]
-	// collect schemes for this host
-	schemes := map[string]bool{}
-	for _, rr := range rawResults {
-		if rr.Mirror.Host == res.Mirror.Host && rr.OK {
-			schemes[rr.Scheme] = true
+	var rows []row
+	maxSpeed := 0.0
+	for _, res := range results {
+		rows = append(rows, row{host: res.Mirror.Host, speed: res.SpeedMBs, ok: res.OK})
+		if res.OK && res.SpeedMBs > maxSpeed {
+			maxSpeed = res.SpeedMBs
 		}
 	}
-	proto := "—"
-	if len(schemes) > 0 {
-		var ps []string
-		if schemes["https"] {
-			ps = append(ps, "https")
+	if maxSpeed <= 0 {
+		maxSpeed = 1
+	}
+	graphTitle := "График скорости (MB/s)"
+	if r.tr.Lang() == i18n.EN {
+		graphTitle = "Speed chart (MB/s)"
+	}
+	b.WriteString(fmt.Sprintf("[%s::b]%s[-::-]\n", r.th.Highlight, graphTitle))
+	// render up to 8 bars
+	limit := 8
+	if len(rows) < limit {
+		limit = len(rows)
+	}
+	for i := 0; i < limit; i++ {
+		rr := rows[i]
+		label := rr.host
+		if len(label) > 24 {
+			label = label[:24]
 		}
-		if schemes["http"] {
-			ps = append(ps, "http")
+		if !rr.ok {
+			b.WriteString(fmt.Sprintf("[%s]%-24s %s[-]\n", r.th.Muted, label, "—"))
+			continue
 		}
-		proto = strings.Join(ps, ", ")
-	} else if res.Scheme != "" {
-		proto = res.Scheme
+		width := 20
+		filled := int(rr.speed / maxSpeed * float64(width))
+		if filled < 0 {
+			filled = 0
+		}
+		if filled > width {
+			filled = width
+		}
+		bar := strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
+		b.WriteString(fmt.Sprintf("[%s]%-24s[-] [%s]%s[-] [%s]%5.2f[-]\n", r.th.Foreground, label, r.th.Accent, bar, r.th.Foreground, rr.speed))
 	}
-	stale := r.tr.T("detailsNo")
-	if res.Stale {
-		stale = r.tr.T("detailsYes")
+	if len(rows) == 0 {
+		b.WriteString(fmt.Sprintf("[%s]%s[-]\n", r.th.Muted, r.tr.T("detailsNone")))
 	}
-	branchType := "Sisyphus"
-	if b := strings.ToLower(r.sys.Branch); b != "" && b != "sisyphus" {
-		branchType = "Platform (" + r.sys.Branch + ")"
+
+	b.WriteString("\n")
+	rowIdx, _ := r.table.GetSelection()
+	idx := rowIdx - 1
+	if idx >= 0 && idx < len(results) {
+		res := results[idx]
+		schemes := map[string]bool{}
+		for _, rr := range rawResults {
+			if rr.Mirror.Host == res.Mirror.Host && rr.OK {
+				schemes[rr.Scheme] = true
+			}
+		}
+		proto := "—"
+		if len(schemes) > 0 {
+			var ps []string
+			if schemes["https"] {
+				ps = append(ps, "https")
+			}
+			if schemes["http"] {
+				ps = append(ps, "http")
+			}
+			proto = strings.Join(ps, ", ")
+		} else if res.Scheme != "" {
+			proto = res.Scheme
+		}
+		stale := r.tr.T("detailsNo")
+		if res.Stale {
+			stale = r.tr.T("detailsYes")
+		}
+		branchType := "Sisyphus"
+		if bb := strings.ToLower(r.sys.Branch); bb != "" && bb != "sisyphus" {
+			branchType = "Platform (" + r.sys.Branch + ")"
+		}
+		speed := "—"
+		if res.SpeedMBs > 0 {
+			speed = fmt.Sprintf("%.2f MB/s", res.SpeedMBs)
+		}
+		age := "—"
+		if res.AgeHours >= 0 {
+			age = fmt.Sprintf("%dh", res.AgeHours)
+		}
+		b.WriteString(fmt.Sprintf("[%s]Host:[-] %s  [%s]Dist:[-] %s\n", r.th.Muted, tview.Escape(res.Mirror.Host), r.th.Muted, tview.Escape(res.Mirror.DistDir)))
+		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s  [%s]%s:[-] %s  [%s]%s:[-] %s  [%s]%s:[-] %s\n", r.th.Muted, r.tr.T("detailsProto"), proto, r.th.Muted, r.tr.T("colSpeed"), speed, r.th.Muted, r.tr.T("colAge"), age, r.th.Muted, r.tr.T("detailsStale"), stale))
+		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s/%s  [%s]Comment:[-] %s\n", r.th.Muted, r.tr.T("detailsBranch"), tview.Escape(branchType), tview.Escape(r.sys.Arch), r.th.Muted, tview.Escape(res.Mirror.Comment)))
 	}
-	speed := "—"
-	if res.SpeedMBs > 0 {
-		speed = fmt.Sprintf("%.2f MB/s", res.SpeedMBs)
+
+	desc := "Проверка: полнота секций, свежесть (Last-Modified), скорость pkglist.classic.xz. "
+	desc += "Sisyphus и p10/p11/... имеют разные пути; arm применяет конфиг только для текущей ветки/арх. "
+	desc += "http/https зависит от зеркала (mirror.mephi.ru — только http). mirror.yandex.ru включён, но может быть неконсистентен."
+	if r.tr.Lang() == i18n.EN {
+		desc = "Checks: section completeness, freshness (Last-Modified), pkglist.classic.xz speed. "
+		desc += "Sisyphus and p10/p11/... use different paths; arm applies config only for current branch/arch. "
+		desc += "http/https depends on mirror (mirror.mephi.ru is http-only). mirror.yandex.ru is included but may be inconsistent."
 	}
-	age := "—"
-	if res.AgeHours >= 0 {
-		age = fmt.Sprintf("%dh", res.AgeHours)
-	}
-	lines := []string{
-		fmt.Sprintf("[%s]%s:[-] [%s]%s[-]  [%s]%s:[-] [%s]%s[-]", r.th.Muted, "Host", r.th.Foreground, tview.Escape(res.Mirror.Host), r.th.Muted, r.tr.T("detailsDist"), r.th.Foreground, tview.Escape(res.Mirror.DistDir)),
-		fmt.Sprintf("[%s]%s:[-] [%s]%s[-]", r.th.Muted, r.tr.T("colStatus"), r.th.Foreground, tview.Escape(res.Mirror.Comment)),
-		fmt.Sprintf("[%s]%s:[-] [%s]%s[-]  [%s]%s:[-] [%s]%s[-]  [%s]%s:[-] [%s]%s[-]", r.th.Muted, r.tr.T("detailsProto"), r.th.Highlight, proto, r.th.Muted, r.tr.T("colSpeed"), r.th.Accent, speed, r.th.Muted, r.tr.T("colAge"), r.th.Foreground, age),
-		fmt.Sprintf("[%s]%s:[-] [%s]%s / %s[-]  [%s]%s:[-] [%s]%s[-]", r.th.Muted, r.tr.T("detailsBranch"), r.th.Highlight, tview.Escape(branchType), tview.Escape(r.sys.Arch), r.th.Muted, r.tr.T("detailsStale"), r.th.Foreground, stale),
-		fmt.Sprintf("[%s]%s[-]", r.th.Muted, "Sisyphus и p10/p11/... имеют разные пути; arm применяет конфиг только для текущей ветки/архитектуры."),
-	}
-	r.detailView.SetText(strings.Join(lines, "\n"))
+	b.WriteString("\n[" + r.th.Muted + "]" + desc + "[-]")
+	r.detailView.SetText(b.String())
 }
 
 func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
+	selRow, _ := r.table.GetSelection()
 	r.table.Clear()
 	headers := []string{" ", "#", r.tr.T("colHost"), r.tr.T("colProto"), r.tr.T("colSpeed"), r.tr.T("colAge"), r.tr.T("colStatus")}
 	for col, h := range headers {
@@ -366,7 +426,7 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 		row := i + 1
 		mark := "[ ]"
 		if selected[res.Mirror.Host] {
-			mark = "[x]"
+			mark = "[*]"
 		}
 		speed := "—"
 		if res.OK {
@@ -409,6 +469,11 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 			cell := tview.NewTableCell(c.text).SetTextColor(tcell.GetColor(c.color)).SetExpansion(c.exp)
 			r.table.SetCell(row, col, cell)
 		}
+	}
+	if selRow > 0 && selRow < r.table.GetRowCount() {
+		r.table.Select(selRow, 0)
+	} else if r.table.GetRowCount() > 1 {
+		r.table.Select(1, 0)
 	}
 }
 
@@ -571,11 +636,15 @@ func (r *Runner) startTest() {
 		}, func(p probe.Progress) {
 			mu.Lock()
 			raw = append(raw, p.Res)
+			snapshot := append([]probe.Result(nil), raw...)
 			mu.Unlock()
+			partial := probe.DedupForDisplay(snapshot)
 			r.app.QueueUpdateDraw(func() {
 				r.mu.Lock()
 				r.testDone = p.Done
 				r.testTotal = p.Total
+				r.results = partial
+				r.rawResults = snapshot
 				r.mu.Unlock()
 				r.render()
 			})
@@ -838,8 +907,15 @@ func (r *Runner) cycleLayout() {
 }
 
 func (r *Runner) rebuild() {
+	row, _ := r.table.GetSelection()
 	// rebuild UI with new theme/layout
 	r.app.SetRoot(r.build(), true)
+	if row > 0 && row < r.table.GetRowCount() {
+		r.table.Select(row, 0)
+	} else if r.table.GetRowCount() > 1 {
+		r.table.Select(1, 0)
+	}
+	r.app.SetFocus(r.table)
 	r.render()
 }
 
