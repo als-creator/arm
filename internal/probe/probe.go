@@ -16,22 +16,22 @@ import (
 
 // Result — результат теста одного кандидата (зеркало+протокол).
 type Result struct {
-	Mirror            mirrors.Mirror
-	Scheme            string
-	URL               string // scheme://host+distdir
-	OK                bool
-	Complete          bool
-	Stale             bool
-	FreshnessUnknown  bool
-	FreshnessMismatch bool
-	SpeedMBs          float64
-	ConnSec           float64
-	Bytes             int64
-	AgeHours          int       // oldest section age (worst)
-	AgeHoursNewest    int       // newest section age (best), when known
-	OldestModTime     time.Time // oldest Last-Modified across relpaths
-	NewestModTime     time.Time // newest Last-Modified across relpaths
-	Reason            string
+	Mirror            mirrors.Mirror `json:"mirror"`
+	Scheme            string         `json:"scheme"`
+	URL               string         `json:"url"` // scheme://host+distdir
+	OK                bool           `json:"ok"`
+	Complete          bool           `json:"complete"`
+	Stale             bool           `json:"stale"`
+	FreshnessUnknown  bool           `json:"freshness_unknown"`
+	FreshnessMismatch bool           `json:"freshness_mismatch"`
+	SpeedMBs          float64        `json:"speed_mbs"`
+	ConnSec           float64        `json:"connect_sec"`
+	Bytes             int64          `json:"bytes"`
+	AgeHours          int            `json:"age_hours"`        // oldest section age (worst)
+	AgeHoursNewest    int            `json:"age_hours_newest"` // newest section age (best), when known
+	OldestModTime     time.Time      `json:"oldest_mod_time"`  // oldest Last-Modified across relpaths
+	NewestModTime     time.Time      `json:"newest_mod_time"`  // newest Last-Modified across relpaths
+	Reason            string         `json:"reason,omitempty"`
 }
 
 // Options управляет тестом.

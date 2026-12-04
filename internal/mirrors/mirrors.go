@@ -14,9 +14,9 @@ var hostRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 
 // Mirror описывает зеркало репозитория ALT Linux.
 type Mirror struct {
-	Host    string
-	DistDir string
-	Comment string
+	Host    string `json:"host"`
+	DistDir string `json:"distdir"`
+	Comment string `json:"comment,omitempty"`
 }
 
 // Validate проверяет, что зеркало безопасно для использования в конфиге APT.
