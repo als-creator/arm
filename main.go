@@ -19,6 +19,7 @@ import (
 	"github.com/als-creator/arm/internal/tui"
 )
 
+// version задаётся при сборке (-ldflags -X main.version=...), по умолчанию для dev-сборок.
 var version = "1.0.2"
 
 func main() {
@@ -74,10 +75,12 @@ func main() {
 		return
 	}
 
-	// plain mode
+	// plain mode: для не-TTY/скриптов — печатает рейтинг в stdout без tview.
 	runPlain(tr, *mirrorsFile, *branch, *arch, *maxTime, *maxAge, *parallel, *allowStale)
 }
 
+// runPlain выполняет тест зеркал в текстовом режиме и печатает рейтинг.
+// Не применяет изменения: только диагностика/выбор.
 func runPlain(tr *i18n.Translator, mirrorsFile, branch, arch string, maxTime, maxAge, parallel int, allowStale bool) {
 	sys := sysinfo.Detect(branch, arch)
 	ms := mirrors.Default()

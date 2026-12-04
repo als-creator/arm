@@ -2,6 +2,7 @@ package tui
 
 import "github.com/gdamore/tcell/v2"
 
+// cyrillicHotkeys сопоставляет клавиши в RU/UA раскладке с латинскими хоткеями.
 var cyrillicHotkeys = map[rune]rune{
 	'й': 'q', 'ц': 'w', 'у': 'e', 'к': 'r', 'е': 't', 'н': 'y', 'г': 'u',
 	'ш': 'i', 'щ': 'o', 'з': 'p', 'ф': 'a', 'ы': 's', 'в': 'd', 'а': 'f',
@@ -14,6 +15,7 @@ var cyrillicHotkeys = map[rune]rune{
 	'і': 's', 'І': 's',
 }
 
+// hotkey нормализует клавишу в нижний регистр и переводит RU/UA символы в латинский хоткей.
 func hotkey(event *tcell.EventKey) rune {
 	if event.Key() != tcell.KeyRune {
 		return 0
