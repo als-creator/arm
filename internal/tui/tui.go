@@ -57,11 +57,11 @@ type Runner struct {
 	optionsForm   *tview.Form
 	msgView       *tview.TextView
 
-	layout        int // 0: table, 1: table+details bottom, 2: table+details right
-	mouseEnabled  bool
-	legacySources bool
-	modalOpen     bool
-	activeModal   string
+	layout         int // 0: table, 1: table+details bottom, 2: table+details right
+	mouseEnabled   bool
+	legacyWarnings []aptcfg.SourceWarning
+	modalOpen      bool
+	activeModal    string
 
 	mu         sync.Mutex
 	sys        sysinfo.Info
@@ -137,25 +137,11 @@ func (r *Runner) initConfig() {
 	if err == nil && len(cfg.Lines) > 0 {
 		r.cfg = cfg
 		r.relpaths = cfg.RelPaths
-		return
+	} else {
+		r.relpaths = sysinfo.DefaultRelpaths(r.sys.Branch, r.sys.Arch)
+		r.cfg = aptcfg.BuildDefault(dir, r.relpaths)
 	}
-	r.relpaths = sysinfo.DefaultRelpaths(r.sys.Branch, r.sys.Arch)
-	r.cfg = aptcfg.BuildDefault(dir, r.relpaths)
-	r.legacySources = hasLegacySourcesList("/etc/apt/sources.list")
-}
-
-func hasLegacySourcesList(path string) bool {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		f := strings.Fields(strings.TrimSpace(line))
-		if len(f) >= 3 && f[0] == "rpm" {
-			return true
-		}
-	}
-	return false
+	r.legacyWarnings = aptcfg.CheckLegacySourcesList("/etc/apt/sources.list", r.cfg)
 }
 
 func (r *Runner) build() *tview.Pages {
@@ -312,10 +298,23 @@ func (r *Runner) render() {
 			}
 		}
 		info += fmt.Sprintf("\n [%s]%s[-]", r.th.Muted, r.tr.T("selected", selCount))
-		if r.legacySources {
-			warn := "Обнаружен /etc/apt/sources.list с rpm — arm управляет только sources.list.d/*.list"
+		if len(r.legacyWarnings) > 0 {
+			dups, conflicts, legacy, cdrom := 0, 0, 0, 0
+			for _, w := range r.legacyWarnings {
+				switch w.Kind {
+				case "duplicate":
+					dups++
+				case "conflict":
+					conflicts++
+				case "legacy":
+					legacy++
+				case "cdrom":
+					cdrom++
+				}
+			}
+			warn := fmt.Sprintf("sources.list: %d дубл., %d расхожд., %d legacy, %d cdrom/file — не перезаписывается, проверьте", dups, conflicts, legacy, cdrom)
 			if r.tr.Lang() == i18n.EN {
-				warn = "Found /etc/apt/sources.list with rpm entries — arm manages only sources.list.d/*.list"
+				warn = fmt.Sprintf("sources.list: %d dup, %d conflict, %d legacy, %d cdrom/file — not rewritten, review it", dups, conflicts, legacy, cdrom)
 			}
 			info += fmt.Sprintf("\n [%s]%s[-]", r.th.Accent2, tview.Escape(warn))
 		}
