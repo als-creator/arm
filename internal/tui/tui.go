@@ -45,6 +45,7 @@ type Runner struct {
 	th        theme.Theme
 	themeID   string
 	saveTheme bool
+	speedUnit string
 
 	headerTitle   *tview.TextView
 	headerStatus  *tview.TextView
@@ -113,6 +114,7 @@ func Run(tr *i18n.Translator, opts Options) error {
 		tr: tr, app: app, version: opts.Version, th: th, themeID: th.ID,
 		saveTheme:    st.SaveThemeEnabled(),
 		mouseEnabled: st.MouseEnabledOn(),
+		speedUnit:    st.SpeedUnitOrDefault(),
 		layout:       1,
 		selected:     map[string]bool{}, ctx: ctx, cancel: cancel, opts: opts,
 	}
@@ -394,9 +396,10 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 	if maxSpeed <= 0 {
 		maxSpeed = 1
 	}
-	graphTitle := "График скорости (MB/s)"
+	_, unitLabel := probe.SpeedValueLabel(1, r.speedUnit)
+	graphTitle := fmt.Sprintf("График скорости (%s)", unitLabel)
 	if r.tr.Lang() == i18n.EN {
-		graphTitle = "Speed chart (MB/s)"
+		graphTitle = fmt.Sprintf("Speed chart (%s)", unitLabel)
 	}
 	b.WriteString(fmt.Sprintf("[%s::b]%s[-::-]\n", r.th.Highlight, graphTitle))
 	// render up to 8 bars
@@ -423,7 +426,8 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 			filled = width
 		}
 		bar := strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
-		b.WriteString(fmt.Sprintf("[%s]%-24s[-] [%s]%s[-] [%s]%5.2f[-]\n", r.th.Foreground, label, r.th.Accent, bar, r.th.Foreground, rr.speed))
+		val, _ := probe.SpeedValueLabel(rr.speed, r.speedUnit)
+		b.WriteString(fmt.Sprintf("[%s]%-24s[-] [%s]%s[-] [%s]%6.2f[-]\n", r.th.Foreground, label, r.th.Accent, bar, r.th.Foreground, val))
 	}
 	if len(rows) == 0 {
 		b.WriteString(fmt.Sprintf("[%s]%s[-]\n", r.th.Muted, r.tr.T("detailsNone")))
@@ -475,7 +479,7 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 		}
 		speed := "—"
 		if res.SpeedMBs > 0 {
-			speed = fmt.Sprintf("%.2f MB/s", res.SpeedMBs)
+			speed = probe.FormatSpeed(res.SpeedMBs, r.speedUnit)
 		}
 		age := "—"
 		if !res.FreshnessUnknown {
@@ -569,7 +573,7 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 		}
 		speed := "—"
 		if res.OK {
-			speed = r.tr.T("mbs", res.SpeedMBs)
+			speed = probe.FormatSpeed(res.SpeedMBs, r.speedUnit)
 		}
 		age := r.tr.T("ageUnknown")
 		if res.OK {
@@ -1244,6 +1248,7 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 	lblMaxAge := "Макс. возраст (часы)"
 	lblMaxTime := "Таймаут теста (сек)"
 	lblParallel := "Параллельные тесты"
+	lblSpeedUnit := "Единица скорости"
 	lblCfg := "Конфиг"
 	if r.tr.Lang() == i18n.EN {
 		lblSaveTheme = "Save theme"
@@ -1251,6 +1256,7 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		lblMaxAge = "Max age (hours)"
 		lblMaxTime = "Test timeout (sec)"
 		lblParallel = "Parallel tests"
+		lblSpeedUnit = "Speed unit"
 		lblCfg = "Config"
 	}
 	r.optionsForm.AddCheckbox(lblMouse, mouse, func(v bool) { mouse = v })
@@ -1269,6 +1275,22 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 	r.optionsForm.AddInputField(lblParallel, strconv.Itoa(parallel), 4, func(text string, _ rune) bool { return len(text) <= 4 }, func(v string) {
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
 			parallel = n
+		}
+	})
+
+	speedOptions := []string{"Mbit/s", "MB/s", "Kbit/s", "KB/s"}
+	speedValues := []string{"mbit", "mbs", "kbit", "kbs"}
+	speedIdx := 0
+	for i, v := range speedValues {
+		if v == r.speedUnit {
+			speedIdx = i
+			break
+		}
+	}
+	selectedSpeed := r.speedUnit
+	r.optionsForm.AddDropDown(lblSpeedUnit, speedOptions, speedIdx, func(_ string, index int) {
+		if index >= 0 && index < len(speedValues) {
+			selectedSpeed = speedValues[index]
 		}
 	})
 
@@ -1296,6 +1318,7 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		r.opts.MaxAgeHours = maxAge
 		r.opts.MaxTime = maxTime
 		r.opts.Parallel = parallel
+		r.speedUnit = selectedSpeed
 		r.app.EnableMouse(mouse)
 		st, _ := settings.Load()
 		st.MouseEnabled = &mouse
@@ -1304,6 +1327,7 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		st.MaxAgeHours = maxAge
 		st.MaxTimeSec = maxTime
 		st.Parallel = parallel
+		st.SpeedUnit = selectedSpeed
 		if !saveTheme {
 			st.Theme = ""
 		} else {
@@ -1353,7 +1377,7 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 			"  Колесо/клик — навигация по таблице (если мышь включена в опциях).",
 			"",
 			"[::b]Настройки (o)[-::-]",
-			"  Мышь, сохранение темы, allow-stale, макс. возраст, таймаут теста, параллельность.",
+			"  Мышь, сохранение темы, allow-stale, макс. возраст, таймаут теста, параллельность, единица скорости.",
 			"  Путь конфига показывается в окне опций; настройки сохраняются в config.json.",
 			"",
 			"[::b]Тестирование[-::-]",
@@ -1393,7 +1417,7 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 			"  Wheel/click navigates table when mouse is enabled in options.",
 			"",
 			"[::b]Settings (o)[-::-]",
-			"  Mouse, save theme, allow-stale, max age, test timeout, parallelism.",
+			"  Mouse, save theme, allow-stale, max age, test timeout, parallelism, speed unit.",
 			"  Config path is shown in options; settings are saved to config.json.",
 			"",
 			"[::b]Testing[-::-]",

@@ -17,6 +17,17 @@ type Settings struct {
 	MaxTimeSec   int    `json:"max_time_sec,omitempty"`
 	Parallel     int    `json:"parallel,omitempty"`
 	AllowStale   *bool  `json:"allow_stale,omitempty"`
+	SpeedUnit    string `json:"speed_unit,omitempty"` // mbit, mbs, kbit, kbs
+}
+
+// SpeedUnitOrDefault возвращает единицу скорости (по умолчанию mbit/s).
+func (s Settings) SpeedUnitOrDefault() string {
+	switch s.SpeedUnit {
+	case "mbit", "mbs", "kbit", "kbs":
+		return s.SpeedUnit
+	default:
+		return "mbit"
+	}
 }
 
 // SaveThemeEnabled возвращает true, если сохранение темы включено (по умолчанию true).
