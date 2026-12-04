@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -95,6 +96,19 @@ func Run(tr *i18n.Translator, opts Options) error {
 	}
 	app := tview.NewApplication()
 	ctx, cancel := context.WithCancel(context.Background())
+	// Настройки из config.json применяются как значения по умолчанию для TUI.
+	if opts.MaxTime <= 0 && st.MaxTimeSec > 0 {
+		opts.MaxTime = st.MaxTimeSec
+	}
+	if opts.MaxAgeHours <= 0 && st.MaxAgeHours > 0 {
+		opts.MaxAgeHours = st.MaxAgeHours
+	}
+	if opts.Parallel <= 0 && st.Parallel > 0 {
+		opts.Parallel = st.Parallel
+	}
+	if !opts.AllowStale && st.AllowStale != nil {
+		opts.AllowStale = *st.AllowStale
+	}
 	r := &Runner{
 		tr: tr, app: app, version: opts.Version, th: th, themeID: th.ID,
 		saveTheme:    st.SaveThemeEnabled(),
@@ -615,24 +629,48 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 	r.updatingTable = false
 }
 
+type keyBinding struct {
+	key  string
+	desc string
+}
+
+func (r *Runner) keyBindings() []keyBinding {
+	ru := r.tr.Lang() == i18n.RU
+	if ru {
+		return []keyBinding{
+			{"r/t", "тест"},
+			{"a", "применить"},
+			{"b", "откат"},
+			{"Space/Enter", "выбрать"},
+			{"*", "все"},
+			{"-", "снять"},
+			{"s", "скин"},
+			{"l/Tab/←→", "макет"},
+			{"o", "опции"},
+			{"h/?", "справка"},
+			{"q/Esc", "выход"},
+		}
+	}
+	return []keyBinding{
+		{"r/t", "test"},
+		{"a", "apply"},
+		{"b", "rollback"},
+		{"Space/Enter", "toggle"},
+		{"*", "all"},
+		{"-", "none"},
+		{"s", "skin"},
+		{"l/Tab/←→", "layout"},
+		{"o", "options"},
+		{"h/?", "help"},
+		{"q/Esc", "quit"},
+	}
+}
+
 func (r *Runner) footerText() string {
 	key := func(k string) string { return fmt.Sprintf("[%s::b]%s[-::-]", r.th.Highlight, k) }
-	items := [][2]string{
-		{"r", r.tr.T("footerRetest")},
-		{"a", r.tr.T("footerApply")},
-		{"b", r.tr.T("footerRollback")},
-		{"Space", r.tr.T("footerToggle")},
-		{"*", r.tr.T("footerAll")},
-		{"-", r.tr.T("footerNone")},
-		{"s", r.tr.T("footerTheme")},
-		{"l", r.tr.T("footerLayout")},
-		{"o", r.tr.T("footerOptions")},
-		{"h", r.tr.T("footerHelp")},
-		{"q", r.tr.T("footerQuit")},
-	}
-	parts := make([]string, 0, len(items))
-	for _, it := range items {
-		parts = append(parts, key(it[0])+" "+it[1])
+	parts := make([]string, 0, 12)
+	for _, it := range r.keyBindings() {
+		parts = append(parts, key(it.key)+" "+it.desc)
 	}
 	return strings.Join(parts, " ")
 }
@@ -1171,39 +1209,136 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 	r.optionsForm.SetLabelColor(tcell.GetColor(r.th.Foreground))
 	r.optionsForm.SetButtonBackgroundColor(tcell.GetColor(r.th.HeaderBg))
 	r.optionsForm.SetButtonTextColor(tcell.GetColor(r.th.Foreground))
-	r.optionsForm.AddCheckbox(r.tr.T("optMouse"), r.mouseEnabled, func(checked bool) {
-		r.mouseEnabled = checked
-		r.app.EnableMouse(checked)
-		st, _ := settings.Load()
-		v := checked
-		st.MouseEnabled = &v
-		_ = settings.Save(st)
+
+	// Значения редактируются в форме и сохраняются по OK.
+	mouse := r.mouseEnabled
+	saveTheme := r.saveTheme
+	allowStale := r.opts.AllowStale
+	maxAge := r.opts.MaxAgeHours
+	if maxAge <= 0 {
+		maxAge = 72
+	}
+	maxTime := r.opts.MaxTime
+	if maxTime <= 0 {
+		maxTime = 15
+	}
+	parallel := r.opts.Parallel
+	if parallel <= 0 {
+		parallel = 6
+	}
+
+	lblMouse := r.tr.T("optMouse")
+	lblSaveTheme := "Сохранять тему"
+	lblAllowStale := "Показывать устаревшие"
+	lblMaxAge := "Макс. возраст (часы)"
+	lblMaxTime := "Таймаут теста (сек)"
+	lblParallel := "Параллельные тесты"
+	lblCfg := "Конфиг"
+	if r.tr.Lang() == i18n.EN {
+		lblSaveTheme = "Save theme"
+		lblAllowStale = "Allow stale mirrors"
+		lblMaxAge = "Max age (hours)"
+		lblMaxTime = "Test timeout (sec)"
+		lblParallel = "Parallel tests"
+		lblCfg = "Config"
+	}
+	r.optionsForm.AddCheckbox(lblMouse, mouse, func(v bool) { mouse = v })
+	r.optionsForm.AddCheckbox(lblSaveTheme, saveTheme, func(v bool) { saveTheme = v })
+	r.optionsForm.AddCheckbox(lblAllowStale, allowStale, func(v bool) { allowStale = v })
+	r.optionsForm.AddInputField(lblMaxAge, strconv.Itoa(maxAge), 6, func(text string, _ rune) bool { return len(text) <= 6 }, func(v string) {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			maxAge = n
+		}
 	})
-	r.optionsForm.AddButton("OK", func() { r.closeModal() })
+	r.optionsForm.AddInputField(lblMaxTime, strconv.Itoa(maxTime), 6, func(text string, _ rune) bool { return len(text) <= 6 }, func(v string) {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			maxTime = n
+		}
+	})
+	r.optionsForm.AddInputField(lblParallel, strconv.Itoa(parallel), 4, func(text string, _ rune) bool { return len(text) <= 4 }, func(v string) {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			parallel = n
+		}
+	})
+
+	cfgPath, _ := settings.ConfigPath()
+	r.optionsForm.AddTextView(lblCfg, cfgPath, 0, 1, true, false)
+
+	r.optionsForm.AddButton("OK", func() {
+		if maxAge < 1 {
+			maxAge = 1
+		}
+		if maxTime < 1 {
+			maxTime = 1
+		}
+		if parallel < 1 {
+			parallel = 1
+		}
+		if parallel > 32 {
+			parallel = 32
+		}
+		r.mouseEnabled = mouse
+		r.saveTheme = saveTheme
+		r.opts.AllowStale = allowStale
+		r.opts.MaxAgeHours = maxAge
+		r.opts.MaxTime = maxTime
+		r.opts.Parallel = parallel
+		r.app.EnableMouse(mouse)
+		st, _ := settings.Load()
+		st.MouseEnabled = &mouse
+		st.SaveTheme = &saveTheme
+		st.AllowStale = &allowStale
+		st.MaxAgeHours = maxAge
+		st.MaxTimeSec = maxTime
+		st.Parallel = parallel
+		if !saveTheme {
+			st.Theme = ""
+		} else {
+			st.Theme = r.themeID
+		}
+		_ = settings.Save(st)
+		r.closeModal()
+	})
+	cancelLabel := "Отмена"
+	if r.tr.Lang() == i18n.EN {
+		cancelLabel = "Cancel"
+	}
+	r.optionsForm.AddButton(cancelLabel, func() { r.closeModal() })
 	r.optionsForm.SetCancelFunc(func() { r.closeModal() })
 	box := newModalBox(r.optionsForm, r.tr.T("optionsTitle"), r.th)
-	return centeredModal(box, 50, 9, r.th.Background)
+	return centeredModal(box, 72, 20, r.th.Background)
 }
 
 func (r *Runner) buildHelpModal() tview.Primitive {
 	ru := r.tr.Lang() == i18n.RU
+	// Клавиши берём из общего списка (тот же источник, что и футер), чтобы не расходились.
+	keyLines := []string{}
+	if ru {
+		keyLines = append(keyLines, "[::b]Горячие клавиши[-::-]")
+	} else {
+		keyLines = append(keyLines, "[::b]Hotkeys[-::-]")
+	}
+	for _, b := range r.keyBindings() {
+		keyLines = append(keyLines, fmt.Sprintf("  %-14s — %s", b.key, b.desc))
+	}
+	if ru {
+		keyLines = append(keyLines, "  (в модалке тем: s — сохранять скин вкл/выкл)")
+	} else {
+		keyLines = append(keyLines, "  (in theme modal: s toggles save skin)")
+	}
+
 	var lines []string
 	if ru {
-		lines = []string{
-			"[::b]Горячие клавиши[-::-]",
-			"  r / t — запустить тест зеркал заново",
-			"  a — применить выбранные зеркала (нужен root, мультивыбор)",
-			"  b — откат к последнему бэкапу sources.list.d",
-			"  Space / Enter — отметить/снять зеркало [*]/[ ]",
-			"  * — выбрать все рабочие   - — снять выбор",
-			"  s — скины/темы (в модалке s — сохранять скин вкл/выкл)",
-			"  l / Tab / ←→ — переключить макет сплитов",
-			"  o — опции (мышь вкл/выкл, сохраняется)",
-			"  h / ? — эта справка   q / Esc — выход",
+		lines = append([]string{}, keyLines...)
+		lines = append(lines,
 			"",
 			"[::b]Мышь[-::-]",
 			"  Двойной клик по строке — выбрать/снять зеркало.",
 			"  Колесо/клик — навигация по таблице (если мышь включена в опциях).",
+			"",
+			"[::b]Настройки (o)[-::-]",
+			"  Мышь, сохранение темы, allow-stale, макс. возраст, таймаут теста, параллельность.",
+			"  Путь конфига показывается в окне опций; настройки сохраняются в config.json.",
 			"",
 			"[::b]Тестирование[-::-]",
 			"  При запуске автоматически тестируются все зеркала (как spidometr).",
@@ -1229,23 +1364,18 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 			"  internal/mirrors/mirrors.go, пример mirrors.txt в репозитории.",
 			"  Особенности: mirror.mephi.ru — только http; mirror.datacenter.by — Sisyphus+p11;",
 			"  mirror.yandex.ru — включён, возможны неконсистентные реплики.",
-		}
+		)
 	} else {
-		lines = []string{
-			"[::b]Hotkeys[-::-]",
-			"  r / t — retest mirrors",
-			"  a — apply selected mirrors (root required, multi-select)",
-			"  b — rollback to latest sources.list.d backup",
-			"  Space / Enter — toggle mirror [*]/[ ]",
-			"  * — select all working   - — clear selection",
-			"  s — skins/themes (in modal s toggles save skin)",
-			"  l / Tab / ←→ — cycle split layouts",
-			"  o — options (mouse on/off, persisted)",
-			"  h / ? — this help   q / Esc — quit",
+		lines = append([]string{}, keyLines...)
+		lines = append(lines,
 			"",
 			"[::b]Mouse[-::-]",
 			"  Double click on row toggles mirror selection.",
 			"  Wheel/click navigates table when mouse is enabled in options.",
+			"",
+			"[::b]Settings (o)[-::-]",
+			"  Mouse, save theme, allow-stale, max age, test timeout, parallelism.",
+			"  Config path is shown in options; settings are saved to config.json.",
 			"",
 			"[::b]Testing[-::-]",
 			"  On startup all mirrors are tested automatically (spidometr-like).",
@@ -1271,7 +1401,7 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 			"  internal/mirrors/mirrors.go, mirrors.txt example in repo.",
 			"  Peculiarities: mirror.mephi.ru — http only; mirror.datacenter.by — Sisyphus+p11;",
 			"  mirror.yandex.ru — included but may have inconsistent replicas.",
-		}
+		)
 	}
 	tv := tview.NewTextView().SetDynamicColors(true).SetScrollable(true).SetWordWrap(true)
 	tv.SetText(strings.Join(lines, "\n"))
