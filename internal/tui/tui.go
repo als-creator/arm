@@ -1378,6 +1378,7 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 			"[::b]Зеркала[-::-]",
 			"  Источники: --mirrors-file, ~/.config/arm/mirrors.txt, встроенный список",
 			"  internal/mirrors/mirrors.go, пример mirrors.txt в репозитории.",
+			"  Формат строки: host|distdir|comment (host без http://, distdir с /).",
 			"  Особенности: mirror.mephi.ru — только http; mirror.datacenter.by — Sisyphus+p11;",
 			"  mirror.yandex.ru — включён, возможны неконсистентные реплики.",
 		)
@@ -1415,6 +1416,7 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 			"[::b]Mirrors[-::-]",
 			"  Sources: --mirrors-file, ~/.config/arm/mirrors.txt, built-in",
 			"  internal/mirrors/mirrors.go, mirrors.txt example in repo.",
+			"  Line format: host|distdir|comment (host without http://, distdir starts with /).",
 			"  Peculiarities: mirror.mephi.ru — http only; mirror.datacenter.by — Sisyphus+p11;",
 			"  mirror.yandex.ru — included but may have inconsistent replicas.",
 		)
