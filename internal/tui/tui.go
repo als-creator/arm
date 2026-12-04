@@ -412,15 +412,35 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s\n", r.th.Red, r.tr.T("colStatus"), tview.Escape(results[idx].Reason)))
 	}
 
-	legend := "Статусы: ok — рабочее; устарел — индекс старше лимита; нет секции — нет нужного пути/файла (HTTP/ошибка); fail — ошибка теста. "
-	legend += "Особенности: mirror.mephi.ru — только http; mirror.datacenter.by — только Sisyphus и p11; mirror.yandex.ru — включён, но возможны неконсистентные реплики (Hash Sum mismatch). "
-	legend += "Мёртвые/нестандартные зеркала не включаются. Sisyphus и p10/p11 используют разные пути репозиториев."
+	var legendLines []string
 	if r.tr.Lang() == i18n.EN {
-		legend = "Statuses: ok — working; stale — index older than limit; no section — missing repo path/file (HTTP/error); fail — test error. "
-		legend += "Peculiarities: mirror.mephi.ru — http only; mirror.datacenter.by — Sisyphus and p11 only; mirror.yandex.ru — included but may have inconsistent replicas (Hash Sum mismatch). "
-		legend += "Dead/non-standard mirrors are not included. Sisyphus and p10/p11 use different repository paths."
+		legendLines = []string{
+			"Statuses:",
+			"  ok — working mirror",
+			"  stale — index older than age limit",
+			"  no section — missing repo path/file (HTTP/error)",
+			"  fail — test error",
+			"Peculiarities:",
+			"  mirror.mephi.ru — http only",
+			"  mirror.datacenter.by — Sisyphus and p11 only",
+			"  mirror.yandex.ru — included, but may have inconsistent replicas (Hash Sum mismatch)",
+			"  Sisyphus and p10/p11 use different repository paths",
+		}
+	} else {
+		legendLines = []string{
+			"Статусы:",
+			"  ok — рабочее зеркало",
+			"  устарел — индекс старше лимита возраста",
+			"  нет секции — нет нужного пути/файла (HTTP/ошибка)",
+			"  fail — ошибка теста",
+			"Особенности:",
+			"  mirror.mephi.ru — только http",
+			"  mirror.datacenter.by — только Sisyphus и p11",
+			"  mirror.yandex.ru — включён, но возможны неконсистентные реплики (Hash Sum mismatch)",
+			"  Sisyphus и p10/p11 используют разные пути репозиториев",
+		}
 	}
-	b.WriteString("\n[" + r.th.Muted + "]" + legend + "[-]")
+	b.WriteString("\n[" + r.th.Muted + "]" + tview.Escape(strings.Join(legendLines, "\n")) + "[-]")
 	r.detailView.SetText(b.String())
 }
 
@@ -571,6 +591,13 @@ func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		return nil
 	case tcell.KeyEnter:
 		r.toggleCurrent()
+		return nil
+	case tcell.KeyTab, tcell.KeyRight:
+		r.cycleLayout()
+		return nil
+	case tcell.KeyLeft:
+		r.layout = (r.layout + 2) % 3
+		r.rebuild()
 		return nil
 	case tcell.KeyRune:
 	}
