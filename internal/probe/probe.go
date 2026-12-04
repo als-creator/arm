@@ -161,8 +161,12 @@ func testOne(ctx context.Context, client *http.Client, m mirrors.Mirror, scheme 
 	} else {
 		minT, maxT := lastMods[0], lastMods[0]
 		for _, t := range lastMods[1:] {
-			if t.Before(minT) { minT = t }
-			if t.After(maxT) { maxT = t }
+			if t.Before(minT) {
+				minT = t
+			}
+			if t.After(maxT) {
+				maxT = t
+			}
 		}
 		if maxT.Sub(minT) > 24*time.Hour {
 			res.FreshnessMismatch = true

@@ -387,9 +387,21 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 			proto = res.Scheme
 		}
 		stale := r.tr.T("detailsNo")
-		if res.Stale { stale = r.tr.T("detailsYes") }
-		if res.FreshnessUnknown { stale = "unknown"; if r.tr.Lang() == i18n.RU { stale = "неизвестно" } }
-		if res.FreshnessMismatch { stale = "mismatch"; if r.tr.Lang() == i18n.RU { stale = "расхождение" } }
+		if res.Stale {
+			stale = r.tr.T("detailsYes")
+		}
+		if res.FreshnessUnknown {
+			stale = "unknown"
+			if r.tr.Lang() == i18n.RU {
+				stale = "неизвестно"
+			}
+		}
+		if res.FreshnessMismatch {
+			stale = "mismatch"
+			if r.tr.Lang() == i18n.RU {
+				stale = "расхождение"
+			}
+		}
 		branchType := "Sisyphus"
 		if bb := strings.ToLower(r.sys.Branch); bb != "" && bb != "sisyphus" {
 			branchType = "Platform (" + r.sys.Branch + ")"
@@ -499,11 +511,15 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 			statusColor = r.th.Red
 		} else if res.FreshnessUnknown {
 			status = "freshness?"
-			if r.tr.Lang() == i18n.RU { status = "свежесть?" }
+			if r.tr.Lang() == i18n.RU {
+				status = "свежесть?"
+			}
 			statusColor = r.th.Accent2
 		} else if res.FreshnessMismatch {
 			status = "mismatch"
-			if r.tr.Lang() == i18n.RU { status = "расхожд." }
+			if r.tr.Lang() == i18n.RU {
+				status = "расхожд."
+			}
 			statusColor = r.th.Accent2
 		} else if res.Stale {
 			status = r.tr.T("stale")
