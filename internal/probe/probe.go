@@ -132,6 +132,27 @@ func baseURL(scheme string, m mirrors.Mirror) string {
 	return scheme + "://" + m.Host + m.DistDir
 }
 
+// FormatSpeed форматирует скорость из MB/s в выбранную единицу.
+// Поддерживаемые unit: mbit (по умолчанию), mbs, kbit, kbs.
+func FormatSpeed(mbs float64, unit string) string {
+	v, label := SpeedValueLabel(mbs, unit)
+	return fmt.Sprintf("%.2f %s", v, label)
+}
+
+// SpeedValueLabel возвращает значение и подпись единицы для скорости в MB/s.
+func SpeedValueLabel(mbs float64, unit string) (float64, string) {
+	switch unit {
+	case "mbs":
+		return mbs, "MB/s"
+	case "kbit":
+		return mbs * 8 * 1000, "Kbit/s"
+	case "kbs":
+		return mbs * 1000, "KB/s"
+	default: // mbit
+		return mbs * 8, "Mbit/s"
+	}
+}
+
 // testOne проверяет одно зеркало+протокол:
 // 1) полнота всех relpath (pkglist.classic.xz доступен),
 // 2) свежесть по Last-Modified всех relpath,

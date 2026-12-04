@@ -212,6 +212,8 @@ func runDoctor(tr *i18n.Translator, mirrorsFile, branch, arch string, jsonOut bo
 }
 
 func runPlain(tr *i18n.Translator, mirrorsFile, branch, arch string, maxTime, maxAge, parallel int, allowStale bool, jsonOut bool) {
+	st, _ := settings.Load()
+	speedUnit := st.SpeedUnitOrDefault()
 	sys := sysinfo.Detect(branch, arch)
 	ms := mirrors.Default()
 	mf := mirrorsFile
@@ -261,6 +263,6 @@ func runPlain(tr *i18n.Translator, mirrorsFile, branch, arch string, maxTime, ma
 		if r.OK && r.Stale {
 			status = "stale"
 		}
-		fmt.Printf("%2d. %-35s %-5s %8.2f MB/s  %s\n", i+1, r.Mirror.Host, r.Scheme, r.SpeedMBs, status)
+		fmt.Printf("%2d. %-35s %-5s %10s  %s\n", i+1, r.Mirror.Host, r.Scheme, probe.FormatSpeed(r.SpeedMBs, speedUnit), status)
 	}
 }
