@@ -128,7 +128,8 @@ make build
 | `Space` / `Enter` | Toggle mirror selection |
 | `*` | Select all working mirrors |
 | `-` | Clear selection |
-| `c` | Theme selection |
+| `s` | Skin/theme selection |
+| `l` | Cycle layout (splits/details) |
 | `h` / `?` | Help |
 | `q` / `Esc` | Quit |
 
