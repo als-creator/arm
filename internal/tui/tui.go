@@ -62,6 +62,7 @@ type Runner struct {
 	legacyWarnings []aptcfg.SourceWarning
 	modalOpen      bool
 	activeModal    string
+	updatingTable  bool // защита от рекурсивного SelectionChanged при программном Select()
 
 	mu         sync.Mutex
 	sys        sysinfo.Info
@@ -198,6 +199,14 @@ func (r *Runner) mainBuild() {
 		SetBorderColor(tcell.GetColor(r.th.Borders))
 	r.table.SetBackgroundColor(tcell.GetColor(r.th.Background))
 	r.table.SetSelectedStyle(tcell.StyleDefault.Background(tcell.GetColor(r.th.HeaderBg)).Foreground(tcell.GetColor(r.th.Foreground)))
+	r.table.SetSelectionChangedFunc(func(row, column int) {
+		// Обновляем только панель деталей при переключении курсора мышью/клавишами.
+		// Полный render() здесь не нужен и может вызвать лишние перестройки/зависания.
+		if r.updatingTable || r.modalOpen {
+			return
+		}
+		r.updateDetail()
+	})
 	r.table.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
 		if action == tview.MouseLeftDoubleClick {
 			row, _ := r.table.GetSelection()
@@ -220,16 +229,13 @@ func (r *Runner) mainBuild() {
 }
 
 func (r *Runner) mainFlex() tview.Primitive {
-	// Высота таблицы: заголовок + все строки зеркал + рамка.
-	// Ограничиваем, чтобы панель деталей тоже получила достаточно места.
+	// Высота таблицы: 1 заголовок + N зеркал + 2 строки рамки.
+	// Пример: 10 зеркал => 11 строк контента (заголовок+10) + 2 рамки = 13 строк виджета.
 	tableH := len(r.ms) + 3
-	if tableH < 6 {
-		tableH = 6
+	if tableH < 5 {
+		tableH = 5
 	}
-	if tableH > 16 {
-		tableH = 16
-	}
-	// Высота деталей: достаточно для графика, инфо о зеркале, легенды и особенностей.
+	// Панель деталей: минимум для графика, данных зеркала и легенды.
 	detailH := 14
 	var content tview.Primitive
 	switch r.layout {
@@ -339,6 +345,16 @@ func (r *Runner) render() {
 	r.renderTable(results, selected)
 	r.renderDetail(results, rawResults)
 	r.footerHelp.SetText(r.footerText())
+}
+
+// updateDetail обновляет только панель деталей по текущему выбору таблицы.
+// Используется при смене курсора, чтобы не перестраивать всю таблицу.
+func (r *Runner) updateDetail() {
+	r.mu.Lock()
+	results := append([]probe.Result(nil), r.results...)
+	rawResults := append([]probe.Result(nil), r.rawResults...)
+	r.mu.Unlock()
+	r.renderDetail(results, rawResults)
 }
 
 func (r *Runner) renderDetail(results, rawResults []probe.Result) {
@@ -503,6 +519,7 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 
 func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 	selRow, _ := r.table.GetSelection()
+	r.updatingTable = true
 	r.table.Clear()
 	headers := []string{" ", "#", r.tr.T("colHost"), r.tr.T("colProto"), r.tr.T("colSpeed"), r.tr.T("colAge"), r.tr.T("colStatus")}
 	for col, h := range headers {
@@ -516,6 +533,7 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 	}
 	if len(results) == 0 {
 		r.table.SetCell(1, 0, tview.NewTableCell("["+r.th.Muted+"]"+r.tr.T("testing")+"[-]").SetSelectable(false).SetExpansion(1))
+		r.updatingTable = false
 		return
 	}
 	for i, res := range results {
@@ -588,11 +606,13 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 			r.table.SetCell(row, col, cell)
 		}
 	}
+	r.updatingTable = true
 	if selRow > 0 && selRow < r.table.GetRowCount() {
 		r.table.Select(selRow, 0)
 	} else if r.table.GetRowCount() > 1 {
 		r.table.Select(1, 0)
 	}
+	r.updatingTable = false
 }
 
 func (r *Runner) footerText() string {
@@ -1097,15 +1117,20 @@ func (r *Runner) rebuild() {
 
 func (r *Runner) buildThemeModal() tview.Primitive {
 	r.themeList = r.newModalList()
-	for _, th := range theme.All() {
+	themes := theme.All()
+	for _, th := range themes {
 		r.themeList.AddItem(th.Name, th.ID, 0, nil)
 	}
-	for i, th := range theme.All() {
+	for i, th := range themes {
 		if th.ID == r.themeID {
 			r.themeList.SetCurrentItem(i)
 			break
 		}
 	}
+	// Как в spidometr: тема применяется сразу при перемещении по списку.
+	r.themeList.SetChangedFunc(func(index int, _ string, _ string, _ rune) {
+		r.previewTheme(index)
+	})
 	saveState := r.tr.T("themeSaveOff")
 	if r.saveTheme {
 		saveState = r.tr.T("themeSaveOn")
@@ -1118,6 +1143,24 @@ func (r *Runner) buildThemeModal() tview.Primitive {
 		AddItem(hint, 1, 0, false)
 	content.SetBackgroundColor(tcell.GetColor(r.th.ModalBg))
 	return centeredModal(newModalBox(content, r.tr.T("themeTitle"), r.th), 60, 16, r.th.Background)
+}
+
+// previewTheme применяет тему под курсором сразу, не закрывая модалку.
+// Не сохраняет на диск: сохранение только по Enter (applyThemeChoice) при включённом save_theme.
+func (r *Runner) previewTheme(index int) {
+	all := theme.All()
+	if index < 0 || index >= len(all) {
+		return
+	}
+	th, ok := theme.Get(all[index].ID)
+	if !ok || th.ID == r.themeID {
+		return
+	}
+	r.themeID = th.ID
+	r.th = th
+	r.rebuild()
+	// rebuild() возвращает фокус на таблицу; возвращаем фокус в модалку тем.
+	r.openThemeModal()
 }
 
 func (r *Runner) buildOptionsModal() tview.Primitive {
