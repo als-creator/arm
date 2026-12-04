@@ -10,8 +10,9 @@ import (
 
 // Settings — сохраняемые между запусками настройки.
 type Settings struct {
-	Theme     string `json:"theme,omitempty"`
-	SaveTheme *bool  `json:"save_theme,omitempty"`
+	Theme        string `json:"theme,omitempty"`
+	SaveTheme    *bool  `json:"save_theme,omitempty"`
+	MouseEnabled *bool  `json:"mouse_enabled,omitempty"`
 }
 
 // SaveThemeEnabled возвращает true, если сохранение темы включено (по умолчанию true).
@@ -20,6 +21,14 @@ func (s Settings) SaveThemeEnabled() bool {
 		return true
 	}
 	return *s.SaveTheme
+}
+
+// MouseEnabledOn возвращает true, если поддержка мыши включена (по умолчанию true).
+func (s Settings) MouseEnabledOn() bool {
+	if s.MouseEnabled == nil {
+		return true
+	}
+	return *s.MouseEnabled
 }
 
 func configPath() (string, error) {

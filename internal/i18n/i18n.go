@@ -107,6 +107,7 @@ var messages = map[string]msg{
 	"footerTheme":    {ru: "Скин", en: "Skin"},
 	"footerHelp":     {ru: "Помощь", en: "Help"},
 	"footerLayout":   {ru: "Макет", en: "Layout"},
+	"footerOptions":  {ru: "Опции", en: "Options"},
 	"footerQuit":     {ru: "Выход", en: "Quit"},
 
 	"helpTitle":    {ru: "Горячие клавиши", en: "Hotkeys"},

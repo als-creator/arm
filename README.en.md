@@ -130,6 +130,7 @@ make build
 | `-` | Clear selection |
 | `s` | Skin/theme selection |
 | `l` | Cycle layout (splits/details) |
+| `o` | Options (mouse etc.) |
 | `h` / `?` | Help |
 | `q` / `Esc` | Quit |
 
