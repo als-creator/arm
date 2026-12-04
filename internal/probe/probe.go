@@ -15,17 +15,19 @@ import (
 
 // Result — результат теста одного кандидата (зеркало+протокол).
 type Result struct {
-	Mirror   mirrors.Mirror
-	Scheme   string
-	URL      string // scheme://host+distdir
-	OK       bool
-	Complete bool
-	Stale    bool
-	SpeedMBs float64
-	ConnSec  float64
-	Bytes    int64
-	AgeHours int
-	Reason   string
+	Mirror            mirrors.Mirror
+	Scheme            string
+	URL               string // scheme://host+distdir
+	OK                bool
+	Complete          bool
+	Stale             bool
+	FreshnessUnknown  bool
+	FreshnessMismatch bool
+	SpeedMBs          float64
+	ConnSec           float64
+	Bytes             int64
+	AgeHours          int
+	Reason            string
 }
 
 // Options управляет тестом.
@@ -132,7 +134,8 @@ func testOne(ctx context.Context, client *http.Client, m mirrors.Mirror, scheme 
 	main := relpaths[0]
 
 	// 1. Проверка полноты: все relpath должны иметь pkglist.classic.xz
-	var lastMod time.Time
+	var lastMods []time.Time
+	missingLM := false
 	checkTimeout := opt.MaxTime
 	if checkTimeout < 12*time.Second {
 		checkTimeout = 12 * time.Second
@@ -144,15 +147,28 @@ func testOne(ctx context.Context, client *http.Client, m mirrors.Mirror, scheme 
 			res.Reason = fmt.Sprintf("нет секции %s (%s)", rp, reason)
 			return res
 		}
-		if lastMod.IsZero() && !lm.IsZero() {
-			lastMod = lm
+		if lm.IsZero() {
+			missingLM = true
+		} else {
+			lastMods = append(lastMods, lm)
 		}
 	}
 	res.Complete = true
 
-	// 2. Свежесть
-	if !lastMod.IsZero() {
-		age := time.Since(lastMod)
+	// 2. Свежесть по всем relpath
+	if len(lastMods) == 0 || missingLM {
+		res.FreshnessUnknown = true
+	} else {
+		minT, maxT := lastMods[0], lastMods[0]
+		for _, t := range lastMods[1:] {
+			if t.Before(minT) { minT = t }
+			if t.After(maxT) { maxT = t }
+		}
+		if maxT.Sub(minT) > 24*time.Hour {
+			res.FreshnessMismatch = true
+		}
+		// возраст считаем по самой старой секции (худший случай)
+		age := time.Since(minT)
 		res.AgeHours = int(age.Hours())
 		if res.AgeHours > opt.MaxAgeHours {
 			res.Stale = true
@@ -266,7 +282,7 @@ func rank(results []Result, allowStale bool) []Result {
 		if !r.OK || !r.Complete {
 			continue
 		}
-		if r.Stale && !allowStale {
+		if (r.Stale || r.FreshnessUnknown || r.FreshnessMismatch) && !allowStale {
 			continue
 		}
 		ok = append(ok, r)

@@ -387,9 +387,9 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 			proto = res.Scheme
 		}
 		stale := r.tr.T("detailsNo")
-		if res.Stale {
-			stale = r.tr.T("detailsYes")
-		}
+		if res.Stale { stale = r.tr.T("detailsYes") }
+		if res.FreshnessUnknown { stale = "unknown"; if r.tr.Lang() == i18n.RU { stale = "неизвестно" } }
+		if res.FreshnessMismatch { stale = "mismatch"; if r.tr.Lang() == i18n.RU { stale = "расхождение" } }
 		branchType := "Sisyphus"
 		if bb := strings.ToLower(r.sys.Branch); bb != "" && bb != "sisyphus" {
 			branchType = "Platform (" + r.sys.Branch + ")"
@@ -418,6 +418,8 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 			"Statuses:",
 			"  ok — working mirror",
 			"  stale — index older than age limit",
+			"  freshness? — missing Last-Modified (unknown freshness)",
+			"  mismatch — section Last-Modified differs >24h",
 			"  no section — missing repo path/file (HTTP/error)",
 			"  fail — test error",
 			"Peculiarities:",
@@ -431,6 +433,8 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 			"Статусы:",
 			"  ok — рабочее зеркало",
 			"  устарел — индекс старше лимита возраста",
+			"  свежесть? — нет Last-Modified (свежесть неизвестна)",
+			"  расхожд. — Last-Modified секций расходится >24ч",
 			"  нет секции — нет нужного пути/файла (HTTP/ошибка)",
 			"  fail — ошибка теста",
 			"Особенности:",
@@ -493,6 +497,14 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 				status = string(rs[:15]) + "…"
 			}
 			statusColor = r.th.Red
+		} else if res.FreshnessUnknown {
+			status = "freshness?"
+			if r.tr.Lang() == i18n.RU { status = "свежесть?" }
+			statusColor = r.th.Accent2
+		} else if res.FreshnessMismatch {
+			status = "mismatch"
+			if r.tr.Lang() == i18n.RU { status = "расхожд." }
+			statusColor = r.th.Accent2
 		} else if res.Stale {
 			status = r.tr.T("stale")
 			statusColor = r.th.Accent2
