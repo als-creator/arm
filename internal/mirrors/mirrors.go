@@ -3,15 +3,80 @@ package mirrors
 
 import (
 	"bufio"
+	"fmt"
+	"net/url"
 	"os"
+	"regexp"
 	"strings"
 )
+
+var hostRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
 
 // Mirror описывает зеркало репозитория ALT Linux.
 type Mirror struct {
 	Host    string
 	DistDir string
 	Comment string
+}
+
+// Validate проверяет, что зеркало безопасно для использования в конфиге APT.
+func (m Mirror) Validate() error {
+	h := strings.TrimSpace(m.Host)
+	if h == "" {
+		return fmt.Errorf("empty host")
+	}
+	if strings.Contains(h, "://") || strings.ContainsAny(h, "/\\ \t\r\n") {
+		return fmt.Errorf("invalid host %q", m.Host)
+	}
+	if !hostRe.MatchString(h) {
+		return fmt.Errorf("invalid host %q", m.Host)
+	}
+	d := strings.TrimSpace(m.DistDir)
+	if d == "" || !strings.HasPrefix(d, "/") {
+		return fmt.Errorf("invalid distdir %q", m.DistDir)
+	}
+	if strings.ContainsAny(d, " \t\r\n") {
+		return fmt.Errorf("invalid distdir %q", m.DistDir)
+	}
+	if strings.Contains(d, "..") {
+		return fmt.Errorf("invalid distdir %q", m.DistDir)
+	}
+	if _, err := url.Parse("https://" + h + d); err != nil {
+		return fmt.Errorf("invalid mirror %s: %w", h, err)
+	}
+	return nil
+}
+
+// NormalizeURL нормализует URL зеркала и проверяет схему/формат.
+func NormalizeURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("unsupported scheme %q", u.Scheme)
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("empty host")
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("userinfo not allowed")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("query/fragment not allowed")
+	}
+	host := u.Hostname()
+	if host == "" || strings.ContainsAny(host, "/\\ \t\r\n") {
+		return "", fmt.Errorf("invalid host")
+	}
+	p := u.EscapedPath()
+	if p == "" {
+		p = "/"
+	}
+	if !strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
+		return "", fmt.Errorf("invalid path")
+	}
+	return u.Scheme + "://" + u.Host + strings.TrimRight(p, "/"), nil
 }
 
 // Default возвращает встроенный список зеркал.
@@ -54,9 +119,10 @@ func LoadFile(path string) ([]Mirror, error) {
 		if len(parts) == 3 {
 			m.Comment = strings.TrimSpace(parts[2])
 		}
-		if m.Host != "" {
-			out = append(out, m)
+		if err := m.Validate(); err != nil {
+			continue
 		}
+		out = append(out, m)
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err

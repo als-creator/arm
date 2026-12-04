@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -382,4 +383,31 @@ func betterForDisplay(a, b Result) bool {
 		return true
 	}
 	return false
+}
+
+// CheckAlive быстро проверяет, что зеркала отдают pkglist.classic.xz для всех relpath.
+func CheckAlive(ctx context.Context, urls, relpaths []string, timeout time.Duration) (alive []string, failed map[string]string) {
+	if timeout <= 0 {
+		timeout = 12 * time.Second
+	}
+	client := &http.Client{Timeout: timeout + 5*time.Second}
+	failed = map[string]string{}
+	for _, u := range urls {
+		okAll := true
+		var reason string
+		for _, rp := range relpaths {
+			ok, _, r := probeRange(ctx, client, strings.TrimRight(u, "/")+"/"+rp+"/base/pkglist.classic.xz", timeout)
+			if !ok {
+				okAll = false
+				reason = rp + ": " + r
+				break
+			}
+		}
+		if okAll {
+			alive = append(alive, u)
+		} else {
+			failed[u] = reason
+		}
+	}
+	return alive, failed
 }
