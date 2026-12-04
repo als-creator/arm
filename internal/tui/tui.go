@@ -510,27 +510,29 @@ func (r *Runner) toggleCurrent() {
 		return
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	idx := row - 1
 	if idx < 0 || idx >= len(r.results) {
+		r.mu.Unlock()
 		return
 	}
 	res := r.results[idx]
 	if !res.OK {
+		r.mu.Unlock()
 		return
 	}
 	r.selected[res.Mirror.Host] = !r.selected[res.Mirror.Host]
+	r.mu.Unlock()
 	r.render()
 }
 
 func (r *Runner) selectAll(v bool) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for _, res := range r.results {
 		if res.OK {
 			r.selected[res.Mirror.Host] = v
 		}
 	}
+	r.mu.Unlock()
 	r.render()
 }
 
