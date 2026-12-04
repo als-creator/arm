@@ -114,9 +114,13 @@ make build
 ```sh
 ./arm                         # TUI, тест запускается сразу
 ./arm --plain                 # Текстовый рейтинг без TUI
+./arm --plain --json          # Рейтинг в JSON (для скриптов)
 ./arm --dry-run               # В TUI применение показывает сгенерированный конфиг
 ./arm --rollback              # Восстановить последний бэкап
 ./arm --list                  # Показать встроенные зеркала
+./arm --list --json           # Список зеркал в JSON
+./arm --doctor                # Диагностика системы/конфига
+./arm --print-config-path     # Путь к config.json
 ./arm --mirrors-file mirrors.txt
 ./arm --branch p11 --arch x86_64
 ./arm --max-time 15 --parallel 6 --max-age-hours 72

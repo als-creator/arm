@@ -137,29 +137,41 @@ func runDoctor(tr *i18n.Translator, mirrorsFile, branch, arch string, jsonOut bo
 	_, legacyErr := os.Stat(legacy)
 	_, cfgErr := os.Stat(cfgPath)
 	_, mfErr := os.Stat(userMF)
+	sourcesDirWritable := false
+	if sourcesDirErr == nil {
+		// Проверка прав записи без изменения данных (создаём и удаляем временный файл).
+		tmp := filepath.Join(sourcesDir, ".arm-write-test")
+		f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			_ = f.Close()
+			_ = os.Remove(tmp)
+			sourcesDirWritable = true
+		}
+	}
 
 	type diag struct {
-		ALT               bool     `json:"alt"`
-		Branch            string   `json:"branch"`
-		Arch              string   `json:"arch"`
-		System            string   `json:"system"`
-		ConfigPath        string   `json:"config_path"`
-		ConfigExists      bool     `json:"config_exists"`
-		SourcesDir        string   `json:"sources_dir"`
-		SourcesDirExists  bool     `json:"sources_dir_exists"`
-		LegacySources     string   `json:"legacy_sources"`
-		LegacyExists      bool     `json:"legacy_sources_exists"`
-		LegacyWarnings    int      `json:"legacy_warnings"`
-		AptGetExists      bool     `json:"apt_get_exists"`
-		MirrorsCount      int      `json:"mirrors_count"`
-		MirrorsFile       string   `json:"mirrors_file"`
-		MirrorsFileExists bool     `json:"mirrors_file_exists"`
-		Notes             []string `json:"notes"`
+		ALT                bool     `json:"alt"`
+		Branch             string   `json:"branch"`
+		Arch               string   `json:"arch"`
+		System             string   `json:"system"`
+		ConfigPath         string   `json:"config_path"`
+		ConfigExists       bool     `json:"config_exists"`
+		SourcesDir         string   `json:"sources_dir"`
+		SourcesDirExists   bool     `json:"sources_dir_exists"`
+		SourcesDirWritable bool     `json:"sources_dir_writable"`
+		LegacySources      string   `json:"legacy_sources"`
+		LegacyExists       bool     `json:"legacy_sources_exists"`
+		LegacyWarnings     int      `json:"legacy_warnings"`
+		AptGetExists       bool     `json:"apt_get_exists"`
+		MirrorsCount       int      `json:"mirrors_count"`
+		MirrorsFile        string   `json:"mirrors_file"`
+		MirrorsFileExists  bool     `json:"mirrors_file_exists"`
+		Notes              []string `json:"notes"`
 	}
 	d := diag{
 		ALT: sys.IsALT, Branch: sys.Branch, Arch: sys.Arch, System: sys.Name,
 		ConfigPath: cfgPath, ConfigExists: cfgErr == nil,
-		SourcesDir: sourcesDir, SourcesDirExists: sourcesDirErr == nil,
+		SourcesDir: sourcesDir, SourcesDirExists: sourcesDirErr == nil, SourcesDirWritable: sourcesDirWritable,
 		LegacySources: legacy, LegacyExists: legacyErr == nil,
 		LegacyWarnings: len(legacyWarns), AptGetExists: aptErr == nil,
 		MirrorsCount: len(ms), MirrorsFile: userMF, MirrorsFileExists: mfErr == nil,
@@ -190,7 +202,7 @@ func runDoctor(tr *i18n.Translator, mirrorsFile, branch, arch string, jsonOut bo
 	fmt.Printf("system: %s (alt=%v)\n", d.System, d.ALT)
 	fmt.Printf("branch: %s  arch: %s\n", d.Branch, d.Arch)
 	fmt.Printf("config: %s (exists=%v)\n", d.ConfigPath, d.ConfigExists)
-	fmt.Printf("sources.list.d: %s (exists=%v)\n", d.SourcesDir, d.SourcesDirExists)
+	fmt.Printf("sources.list.d: %s (exists=%v writable=%v)\n", d.SourcesDir, d.SourcesDirExists, d.SourcesDirWritable)
 	fmt.Printf("sources.list: %s (exists=%v warnings=%d)\n", d.LegacySources, d.LegacyExists, d.LegacyWarnings)
 	fmt.Printf("apt-get: %v\n", d.AptGetExists)
 	fmt.Printf("mirrors: %d (file=%s exists=%v)\n", d.MirrorsCount, d.MirrorsFile, d.MirrorsFileExists)

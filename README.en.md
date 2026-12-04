@@ -113,6 +113,9 @@ make build
 ./arm --dry-run               # In TUI, apply shows generated config
 ./arm --rollback              # Restore latest backup
 ./arm --list                  # Show built-in mirrors
+./arm --list --json           # Mirror list as JSON
+./arm --doctor                # System/config diagnostics
+./arm --print-config-path     # Path to config.json
 ./arm --mirrors-file mirrors.txt
 ./arm --branch p11 --arch x86_64
 ./arm --max-time 15 --parallel 6 --max-age-hours 72
