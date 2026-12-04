@@ -57,10 +57,11 @@ type Runner struct {
 	optionsForm   *tview.Form
 	msgView       *tview.TextView
 
-	layout       int // 0: table, 1: table+details bottom, 2: table+details right
-	mouseEnabled bool
-	modalOpen    bool
-	activeModal  string
+	layout        int // 0: table, 1: table+details bottom, 2: table+details right
+	mouseEnabled  bool
+	legacySources bool
+	modalOpen     bool
+	activeModal   string
 
 	mu         sync.Mutex
 	sys        sysinfo.Info
@@ -140,6 +141,21 @@ func (r *Runner) initConfig() {
 	}
 	r.relpaths = sysinfo.DefaultRelpaths(r.sys.Branch, r.sys.Arch)
 	r.cfg = aptcfg.BuildDefault(dir, r.relpaths)
+	r.legacySources = hasLegacySourcesList("/etc/apt/sources.list")
+}
+
+func hasLegacySourcesList(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Fields(strings.TrimSpace(line))
+		if len(f) >= 3 && f[0] == "rpm" {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Runner) build() *tview.Pages {
@@ -296,6 +312,13 @@ func (r *Runner) render() {
 			}
 		}
 		info += fmt.Sprintf("\n [%s]%s[-]", r.th.Muted, r.tr.T("selected", selCount))
+		if r.legacySources {
+			warn := "Обнаружен /etc/apt/sources.list с rpm — arm управляет только sources.list.d/*.list"
+			if r.tr.Lang() == i18n.EN {
+				warn = "Found /etc/apt/sources.list with rpm entries — arm manages only sources.list.d/*.list"
+			}
+			info += fmt.Sprintf("\n [%s]%s[-]", r.th.Accent2, tview.Escape(warn))
+		}
 	}
 	r.info.SetText(info)
 
@@ -411,8 +434,12 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 			speed = fmt.Sprintf("%.2f MB/s", res.SpeedMBs)
 		}
 		age := "—"
-		if res.AgeHours >= 0 {
-			age = fmt.Sprintf("%dh", res.AgeHours)
+		if !res.FreshnessUnknown {
+			if res.AgeHoursNewest != res.AgeHours && res.AgeHoursNewest >= 0 {
+				age = fmt.Sprintf("%d..%dh", res.AgeHoursNewest, res.AgeHours)
+			} else if res.AgeHours >= 0 {
+				age = fmt.Sprintf("%dh", res.AgeHours)
+			}
 		}
 		b.WriteString(fmt.Sprintf("[%s]Host:[-] %s  [%s]Dist:[-] %s\n", r.th.Muted, tview.Escape(res.Mirror.Host), r.th.Muted, tview.Escape(res.Mirror.DistDir)))
 		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s  [%s]%s:[-] %s  [%s]%s:[-] %s  [%s]%s:[-] %s\n", r.th.Muted, r.tr.T("detailsProto"), proto, r.th.Muted, r.tr.T("colSpeed"), speed, r.th.Muted, r.tr.T("colAge"), age, r.th.Muted, r.tr.T("detailsStale"), stale))
@@ -1073,24 +1100,99 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 }
 
 func (r *Runner) buildHelpModal() tview.Primitive {
-	lines := []string{
-		r.tr.T("helpRetest"),
-		r.tr.T("helpApply"),
-		r.tr.T("helpRollback"),
-		r.tr.T("helpToggle"),
-		r.tr.T("helpAll"),
-		r.tr.T("helpNone"),
-		r.tr.T("helpSkin"),
-		r.tr.T("helpLayout"),
-		r.tr.T("helpOptions"),
-		r.tr.T("helpHelp"),
-		r.tr.T("helpQuit"),
+	ru := r.tr.Lang() == i18n.RU
+	var lines []string
+	if ru {
+		lines = []string{
+			"[::b]Горячие клавиши[-::-]",
+			"  r / t — запустить тест зеркал заново",
+			"  a — применить выбранные зеркала (нужен root, мультивыбор)",
+			"  b — откат к последнему бэкапу sources.list.d",
+			"  Space / Enter — отметить/снять зеркало [*]/[ ]",
+			"  * — выбрать все рабочие   - — снять выбор",
+			"  s — скины/темы (в модалке s — сохранять скин вкл/выкл)",
+			"  l / Tab / ←→ — переключить макет сплитов",
+			"  o — опции (мышь вкл/выкл, сохраняется)",
+			"  h / ? — эта справка   q / Esc — выход",
+			"",
+			"[::b]Мышь[-::-]",
+			"  Двойной клик по строке — выбрать/снять зеркало.",
+			"  Колесо/клик — навигация по таблице (если мышь включена в опциях).",
+			"",
+			"[::b]Тестирование[-::-]",
+			"  При запуске автоматически тестируются все зеркала (как spidometr).",
+			"  Проверка: полнота секций (pkglist.classic.xz), свежесть Last-Modified",
+			"  по всем relpath, скорость скачивания pkglist.classic.xz.",
+			"  Свежесть: unknown если нет Last-Modified; mismatch если расхождение >24ч;",
+			"  возраст считается по самой старой секции. stale по умолчанию не в топе.",
+			"",
+			"[::b]Статусы[-::-]",
+			"  ok — рабочее; устарел — индекс старше лимита; свежесть? — нет Last-Modified;",
+			"  расхожд. — расхождение дат секций; нет секции — нет пути/файла; fail — ошибка.",
+			"  Полный reason ошибки виден в панели деталей по курсору.",
+			"",
+			"[::b]Применение и безопасность[-::-]",
+			"  Применяются только отмеченные [*] рабочие зеркала. Конфиг пишется в",
+			"  /etc/apt/sources.list.d с бэкапом .bak-YYYYMMDD-HHMMSS, затем apt-get update.",
+			"  При ошибке update — автооткат. Применение блокируется, если не ALT или",
+			"  ветка/арх не определены, или ветка не sisyphus/pN. Sisyphus и pN имеют",
+			"  разные пути — arm применяет только для текущей ветки/архитектуры.",
+			"",
+			"[::b]Зеркала[-::-]",
+			"  Источники: --mirrors-file, ~/.config/arm/mirrors.txt, встроенный список",
+			"  internal/mirrors/mirrors.go, пример mirrors.txt в репозитории.",
+			"  Особенности: mirror.mephi.ru — только http; mirror.datacenter.by — Sisyphus+p11;",
+			"  mirror.yandex.ru — включён, возможны неконсистентные реплики.",
+		}
+	} else {
+		lines = []string{
+			"[::b]Hotkeys[-::-]",
+			"  r / t — retest mirrors",
+			"  a — apply selected mirrors (root required, multi-select)",
+			"  b — rollback to latest sources.list.d backup",
+			"  Space / Enter — toggle mirror [*]/[ ]",
+			"  * — select all working   - — clear selection",
+			"  s — skins/themes (in modal s toggles save skin)",
+			"  l / Tab / ←→ — cycle split layouts",
+			"  o — options (mouse on/off, persisted)",
+			"  h / ? — this help   q / Esc — quit",
+			"",
+			"[::b]Mouse[-::-]",
+			"  Double click on row toggles mirror selection.",
+			"  Wheel/click navigates table when mouse is enabled in options.",
+			"",
+			"[::b]Testing[-::-]",
+			"  On startup all mirrors are tested automatically (spidometr-like).",
+			"  Checks: section completeness (pkglist.classic.xz), Last-Modified freshness",
+			"  across all relpaths, download speed of pkglist.classic.xz.",
+			"  Freshness: unknown if no Last-Modified; mismatch if sections differ >24h;",
+			"  age uses oldest section. Stale is excluded from top by default.",
+			"",
+			"[::b]Statuses[-::-]",
+			"  ok — working; stale — index older than limit; freshness? — no Last-Modified;",
+			"  mismatch — section date mismatch; no section — missing path/file; fail — error.",
+			"  Full error reason is shown in details pane for cursor row.",
+			"",
+			"[::b]Apply and safety[-::-]",
+			"  Only selected [*] working mirrors are applied. Config is written to",
+			"  /etc/apt/sources.list.d with .bak-YYYYMMDD-HHMMSS backup, then apt-get update.",
+			"  On update error — auto rollback. Apply is blocked if not ALT, branch/arch",
+			"  unknown, or branch not sisyphus/pN. Sisyphus and pN have different paths;",
+			"  arm applies only for current branch/arch.",
+			"",
+			"[::b]Mirrors[-::-]",
+			"  Sources: --mirrors-file, ~/.config/arm/mirrors.txt, built-in",
+			"  internal/mirrors/mirrors.go, mirrors.txt example in repo.",
+			"  Peculiarities: mirror.mephi.ru — http only; mirror.datacenter.by — Sisyphus+p11;",
+			"  mirror.yandex.ru — included but may have inconsistent replicas.",
+		}
 	}
-	tv := tview.NewTextView().SetDynamicColors(true).SetText(strings.Join(lines, "\n") + "\n\n[" + r.th.Muted + "]" + r.tr.T("helpHint") + "[-]")
+	tv := tview.NewTextView().SetDynamicColors(true).SetScrollable(true).SetWordWrap(true)
+	tv.SetText(strings.Join(lines, "\n"))
 	tv.SetBackgroundColor(tcell.GetColor(r.th.ModalBg))
 	tv.SetTextColor(tcell.GetColor(r.th.Foreground))
 	box := newModalBox(tv, r.tr.T("helpTitle"), r.th)
-	return centeredModal(box, 72, 18, r.th.Background)
+	return centeredModal(box, 94, 38, r.th.Background)
 }
 
 var _ = fmt.Sprintf // keep
