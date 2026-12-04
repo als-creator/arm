@@ -845,6 +845,7 @@ func (r *Runner) applySelected() {
 	version := r.version
 	dir := cfg.Dir
 	dryRun := r.opts.DryRun
+	relpaths := append([]string(nil), r.relpaths...)
 	r.mu.Unlock()
 
 	if !sys.IsALT || sys.Branch == "" || sys.Arch == "" {
@@ -864,6 +865,25 @@ func (r *Runner) applySelected() {
 			return
 		}
 	}
+
+	alive, failed := probe.CheckAlive(context.Background(), urls, relpaths, 8*time.Second)
+	if len(alive) == 0 {
+		msg := "Все выбранные зеркала недоступны, запись отменена."
+		if r.tr.Lang() == i18n.EN {
+			msg = "All selected mirrors are unavailable, write cancelled."
+		}
+		if len(failed) > 0 {
+			msg += "\n" + fmt.Sprintf("%v", failed)
+		}
+		r.showMsg(msg, true)
+		return
+	}
+	if len(failed) > 0 {
+		r.mu.Lock()
+		r.lastErr = fmt.Sprintf("недоступны: %d, применяю %d", len(failed), len(alive))
+		r.mu.Unlock()
+	}
+	urls = alive
 
 	files, err := aptcfg.Compose(cfg, urls, sys.Branch, sys.Arch, version)
 	if err != nil {

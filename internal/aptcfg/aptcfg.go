@@ -3,6 +3,7 @@ package aptcfg
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,6 +136,20 @@ func Compose(cfg Config, mirrorURLs []string, branch, arch, version string) (map
 	if len(mirrorURLs) == 0 {
 		return nil, fmt.Errorf("не выбрано ни одного зеркала")
 	}
+	clean := make([]string, 0, len(mirrorURLs))
+	seen := map[string]bool{}
+	for _, raw := range mirrorURLs {
+		u, err := normalizeMirrorURL(raw)
+		if err != nil {
+			return nil, fmt.Errorf("некорректный URL зеркала %q: %w", raw, err)
+		}
+		if seen[u] {
+			continue
+		}
+		seen[u] = true
+		clean = append(clean, u)
+	}
+	mirrorURLs = clean
 	out := map[string]string{}
 	for _, src := range cfg.SrcFiles {
 		base := filepath.Base(src)
@@ -173,6 +188,28 @@ func Compose(cfg Config, mirrorURLs []string, branch, arch, version string) (map
 		out[base] = b.String()
 	}
 	return out, nil
+}
+
+func normalizeMirrorURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("unsupported scheme %q", u.Scheme)
+	}
+	if u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("invalid url")
+	}
+	h := u.Hostname()
+	if h == "" || strings.ContainsAny(h, " /\\\t\r\n") {
+		return "", fmt.Errorf("invalid host")
+	}
+	p := u.EscapedPath()
+	if p == "" || !strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
+		return "", fmt.Errorf("invalid path")
+	}
+	return u.Scheme + "://" + u.Host + strings.TrimRight(p, "/"), nil
 }
 
 func hostFromURL(u string) string {
