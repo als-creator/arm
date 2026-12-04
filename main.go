@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/als-creator/arm/internal/i18n"
 	"github.com/als-creator/arm/internal/mirrors"
 	"github.com/als-creator/arm/internal/probe"
+	"github.com/als-creator/arm/internal/settings"
 	"github.com/als-creator/arm/internal/sysinfo"
 	"github.com/als-creator/arm/internal/tui"
 )
@@ -36,14 +38,32 @@ func main() {
 	noTUI := flag.Bool("plain", false, "plain text output")
 	showVersion := flag.Bool("version", false, "show version")
 	list := flag.Bool("list", false, "list mirrors")
+	jsonOut := flag.Bool("json", false, "JSON output (for --list/--plain)")
+	printConfig := flag.Bool("print-config-path", false, "print config path and exit")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Printf("arm v%s\n", version)
 		return
 	}
+	if *printConfig {
+		p, err := settings.ConfigPath()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(p)
+		return
+	}
 	if *list {
-		for _, m := range mirrors.Default() {
+		ms := mirrors.Default()
+		if *jsonOut {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(ms)
+			return
+		}
+		for _, m := range ms {
 			fmt.Printf("%s\t%s\t%s\n", m.Host, m.DistDir, m.Comment)
 		}
 		return
@@ -76,12 +96,12 @@ func main() {
 	}
 
 	// plain mode: для не-TTY/скриптов — печатает рейтинг в stdout без tview.
-	runPlain(tr, *mirrorsFile, *branch, *arch, *maxTime, *maxAge, *parallel, *allowStale)
+	runPlain(tr, *mirrorsFile, *branch, *arch, *maxTime, *maxAge, *parallel, *allowStale, *jsonOut)
 }
 
 // runPlain выполняет тест зеркал в текстовом режиме и печатает рейтинг.
 // Не применяет изменения: только диагностика/выбор.
-func runPlain(tr *i18n.Translator, mirrorsFile, branch, arch string, maxTime, maxAge, parallel int, allowStale bool) {
+func runPlain(tr *i18n.Translator, mirrorsFile, branch, arch string, maxTime, maxAge, parallel int, allowStale bool, jsonOut bool) {
 	sys := sysinfo.Detect(branch, arch)
 	ms := mirrors.Default()
 	mf := mirrorsFile
@@ -117,6 +137,12 @@ func runPlain(tr *i18n.Translator, mirrorsFile, branch, arch string, maxTime, ma
 	})
 	fmt.Fprintln(os.Stderr)
 	display := probe.DedupForDisplay(results)
+	if jsonOut {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(display)
+		return
+	}
 	for i, r := range display {
 		status := "ok"
 		if !r.OK {
