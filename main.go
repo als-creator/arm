@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"golang.org/x/term"
@@ -80,8 +81,17 @@ func main() {
 func runPlain(tr *i18n.Translator, mirrorsFile, branch, arch string, maxTime, maxAge, parallel int, allowStale bool) {
 	sys := sysinfo.Detect(branch, arch)
 	ms := mirrors.Default()
-	if mirrorsFile != "" {
-		if loaded, err := mirrors.LoadFile(mirrorsFile); err == nil && len(loaded) > 0 {
+	mf := mirrorsFile
+	if mf == "" {
+		if dir, err := os.UserConfigDir(); err == nil {
+			cand := filepath.Join(dir, "arm", "mirrors.txt")
+			if _, err := os.Stat(cand); err == nil {
+				mf = cand
+			}
+		}
+	}
+	if mf != "" {
+		if loaded, err := mirrors.LoadFile(mf); err == nil && len(loaded) > 0 {
 			ms = loaded
 		}
 	}

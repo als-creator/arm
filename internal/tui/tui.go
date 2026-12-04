@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -51,28 +52,32 @@ type Runner struct {
 	table         *tview.Table
 	statusBar     *tview.TextView
 	footerHelp    *tview.TextView
+	detailView    *tview.TextView
 	themeList     *tview.List
 	msgView       *tview.TextView
 
+	layout      int // 0: table, 1: table+details bottom, 2: table+details right
 	modalOpen   bool
 	activeModal string
 
-	mu        sync.Mutex
-	sys       sysinfo.Info
-	ms        []mirrors.Mirror
-	relpaths  []string
-	cfg       aptcfg.Config
-	results   []probe.Result
-	selected  map[string]bool // key: host
-	testing   bool
-	testDone  int
-	testTotal int
-	lastMsg   string
-	lastErr   string
+	mu         sync.Mutex
+	sys        sysinfo.Info
+	ms         []mirrors.Mirror
+	relpaths   []string
+	cfg        aptcfg.Config
+	results    []probe.Result
+	rawResults []probe.Result
+	selected   map[string]bool // key: host
+	testing    bool
+	testDone   int
+	testTotal  int
+	lastMsg    string
+	lastErr    string
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	opts   Options
+	ctx        context.Context
+	cancel     context.CancelFunc
+	testCancel context.CancelFunc
+	opts       Options
 }
 
 func Run(tr *i18n.Translator, opts Options) error {
@@ -92,8 +97,17 @@ func Run(tr *i18n.Translator, opts Options) error {
 	}
 	r.sys = sysinfo.Detect(opts.Branch, opts.Arch)
 	r.ms = mirrors.Default()
-	if opts.MirrorsFile != "" {
-		if loaded, err := mirrors.LoadFile(opts.MirrorsFile); err == nil && len(loaded) > 0 {
+	mf := opts.MirrorsFile
+	if mf == "" {
+		if dir, err := os.UserConfigDir(); err == nil {
+			cand := filepath.Join(dir, "arm", "mirrors.txt")
+			if _, err := os.Stat(cand); err == nil {
+				mf = cand
+			}
+		}
+	}
+	if mf != "" {
+		if loaded, err := mirrors.LoadFile(mf); err == nil && len(loaded) > 0 {
 			r.ms = loaded
 		}
 	}
@@ -177,12 +191,31 @@ func (r *Runner) mainBuild() {
 
 	r.statusBar = tview.NewTextView().SetDynamicColors(true).SetWrap(false)
 	r.statusBar.SetBackgroundColor(tcell.GetColor(r.th.Background))
+
+	r.detailView = tview.NewTextView().SetDynamicColors(true).SetWrap(true)
+	r.detailView.SetBorder(true).SetTitle(" " + r.tr.T("detailsTitle") + " ").
+		SetTitleAlign(tview.AlignCenter).SetTitleColor(tcell.GetColor(r.th.Highlight)).
+		SetBorderColor(tcell.GetColor(r.th.Borders))
+	r.detailView.SetBackgroundColor(tcell.GetColor(r.th.Background))
 }
 
 func (r *Runner) mainFlex() tview.Primitive {
+	var content tview.Primitive
+	switch r.layout {
+	case 1: // table + details bottom
+		content = tview.NewFlex().SetDirection(tview.FlexRow).
+			AddItem(r.table, 0, 2, true).
+			AddItem(r.detailView, 7, 0, false)
+	case 2: // table + details right
+		content = tview.NewFlex().SetDirection(tview.FlexColumn).
+			AddItem(r.table, 0, 2, true).
+			AddItem(r.detailView, 0, 1, false)
+	default: // table only
+		content = r.table
+	}
 	f := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(r.info, 5, 0, false).
-		AddItem(r.table, 0, 1, true).
+		AddItem(content, 0, 1, true).
 		AddItem(r.statusBar, 1, 0, false)
 	f.SetBackgroundColor(tcell.GetColor(r.th.Background))
 	return f
@@ -200,6 +233,7 @@ func (r *Runner) render() {
 	r.mu.Lock()
 	sys := r.sys
 	results := append([]probe.Result(nil), r.results...)
+	rawResults := append([]probe.Result(nil), r.rawResults...)
 	selected := map[string]bool{}
 	for k, v := range r.selected {
 		selected[k] = v
@@ -251,7 +285,65 @@ func (r *Runner) render() {
 	r.info.SetText(info)
 
 	r.renderTable(results, selected)
+	r.renderDetail(results, rawResults)
 	r.footerHelp.SetText(r.footerText())
+}
+
+func (r *Runner) renderDetail(results, rawResults []probe.Result) {
+	if r.detailView == nil {
+		return
+	}
+	row, _ := r.table.GetSelection()
+	idx := row - 1
+	if idx < 0 || idx >= len(results) {
+		r.detailView.SetText("[" + r.th.Muted + "]" + r.tr.T("detailsNone") + "[-]")
+		return
+	}
+	res := results[idx]
+	// collect schemes for this host
+	schemes := map[string]bool{}
+	for _, rr := range rawResults {
+		if rr.Mirror.Host == res.Mirror.Host && rr.OK {
+			schemes[rr.Scheme] = true
+		}
+	}
+	proto := "—"
+	if len(schemes) > 0 {
+		var ps []string
+		if schemes["https"] {
+			ps = append(ps, "https")
+		}
+		if schemes["http"] {
+			ps = append(ps, "http")
+		}
+		proto = strings.Join(ps, ", ")
+	} else if res.Scheme != "" {
+		proto = res.Scheme
+	}
+	stale := r.tr.T("detailsNo")
+	if res.Stale {
+		stale = r.tr.T("detailsYes")
+	}
+	branchType := "Sisyphus"
+	if b := strings.ToLower(r.sys.Branch); b != "" && b != "sisyphus" {
+		branchType = "Platform (" + r.sys.Branch + ")"
+	}
+	speed := "—"
+	if res.SpeedMBs > 0 {
+		speed = fmt.Sprintf("%.2f MB/s", res.SpeedMBs)
+	}
+	age := "—"
+	if res.AgeHours >= 0 {
+		age = fmt.Sprintf("%dh", res.AgeHours)
+	}
+	lines := []string{
+		fmt.Sprintf("[%s]%s:[-] [%s]%s[-]  [%s]%s:[-] [%s]%s[-]", r.th.Muted, "Host", r.th.Foreground, tview.Escape(res.Mirror.Host), r.th.Muted, r.tr.T("detailsDist"), r.th.Foreground, tview.Escape(res.Mirror.DistDir)),
+		fmt.Sprintf("[%s]%s:[-] [%s]%s[-]", r.th.Muted, r.tr.T("colStatus"), r.th.Foreground, tview.Escape(res.Mirror.Comment)),
+		fmt.Sprintf("[%s]%s:[-] [%s]%s[-]  [%s]%s:[-] [%s]%s[-]  [%s]%s:[-] [%s]%s[-]", r.th.Muted, r.tr.T("detailsProto"), r.th.Highlight, proto, r.th.Muted, r.tr.T("colSpeed"), r.th.Accent, speed, r.th.Muted, r.tr.T("colAge"), r.th.Foreground, age),
+		fmt.Sprintf("[%s]%s:[-] [%s]%s / %s[-]  [%s]%s:[-] [%s]%s[-]", r.th.Muted, r.tr.T("detailsBranch"), r.th.Highlight, tview.Escape(branchType), tview.Escape(r.sys.Arch), r.th.Muted, r.tr.T("detailsStale"), r.th.Foreground, stale),
+		fmt.Sprintf("[%s]%s[-]", r.th.Muted, "Sisyphus и p10/p11/... имеют разные пути; arm применяет конфиг только для текущей ветки/архитектуры."),
+	}
+	r.detailView.SetText(strings.Join(lines, "\n"))
 }
 
 func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
@@ -329,7 +421,8 @@ func (r *Runner) footerText() string {
 		{"Space", r.tr.T("footerToggle")},
 		{"*", r.tr.T("footerAll")},
 		{"-", r.tr.T("footerNone")},
-		{"c", r.tr.T("footerTheme")},
+		{"s", r.tr.T("footerTheme")},
+		{"l", r.tr.T("footerLayout")},
 		{"h", r.tr.T("footerHelp")},
 		{"q", r.tr.T("footerQuit")},
 	}
@@ -408,8 +501,11 @@ func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	case '-':
 		r.selectAll(false)
 		return nil
-	case 'c':
+	case 's':
 		r.openThemeModal()
+		return nil
+	case 'l':
+		r.cycleLayout()
 		return nil
 	case 'h', '?':
 		r.openHelpModal()
@@ -433,8 +529,8 @@ func moveList(list *tview.List, delta int) {
 
 func (r *Runner) startTest() {
 	r.mu.Lock()
-	if r.cancel != nil {
-		r.cancel()
+	if r.testCancel != nil {
+		r.testCancel()
 	}
 	r.testing = true
 	r.testDone = 0
@@ -442,9 +538,10 @@ func (r *Runner) startTest() {
 	r.lastMsg = ""
 	r.lastErr = ""
 	r.results = nil
+	r.rawResults = nil
 	r.selected = map[string]bool{}
 	ctx, cancel := context.WithCancel(r.ctx)
-	r.cancel = cancel
+	r.testCancel = cancel
 	ms := append([]mirrors.Mirror(nil), r.ms...)
 	relpaths := append([]string(nil), r.relpaths...)
 	maxTime := r.opts.MaxTime
@@ -488,6 +585,7 @@ func (r *Runner) startTest() {
 			r.mu.Lock()
 			r.testing = false
 			r.results = display
+			r.rawResults = append([]probe.Result(nil), raw...)
 			// preselect top 1 working
 			for _, res := range display {
 				if res.OK {
@@ -561,6 +659,24 @@ func (r *Runner) applySelected() {
 	dir := cfg.Dir
 	dryRun := r.opts.DryRun
 	r.mu.Unlock()
+
+	if !sys.IsALT || sys.Branch == "" || sys.Arch == "" {
+		r.showMsg(r.tr.T("applyWrongSys", sys.Branch, sys.Arch), true)
+		return
+	}
+	b := strings.ToLower(sys.Branch)
+	if b != "sisyphus" {
+		ok := len(b) >= 2 && b[0] == 'p'
+		for i := 1; ok && i < len(b); i++ {
+			if b[i] < '0' || b[i] > '9' {
+				ok = false
+			}
+		}
+		if !ok {
+			r.showMsg(r.tr.T("applyWrongBranch", sys.Branch), true)
+			return
+		}
+	}
 
 	files, err := aptcfg.Compose(cfg, urls, sys.Branch, sys.Arch, version)
 	if err != nil {
@@ -716,8 +832,13 @@ func (r *Runner) toggleSaveTheme() {
 	r.persistTheme()
 }
 
+func (r *Runner) cycleLayout() {
+	r.layout = (r.layout + 1) % 3
+	r.rebuild()
+}
+
 func (r *Runner) rebuild() {
-	// rebuild UI with new theme
+	// rebuild UI with new theme/layout
 	r.app.SetRoot(r.build(), true)
 	r.render()
 }
@@ -755,7 +876,8 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 		r.tr.T("helpToggle"),
 		r.tr.T("helpAll"),
 		r.tr.T("helpNone"),
-		r.tr.T("helpTheme"),
+		r.tr.T("helpSkin"),
+		r.tr.T("helpLayout"),
 		r.tr.T("helpHelp"),
 		r.tr.T("helpQuit"),
 	}
