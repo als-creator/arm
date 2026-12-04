@@ -54,11 +54,13 @@ type Runner struct {
 	footerHelp    *tview.TextView
 	detailView    *tview.TextView
 	themeList     *tview.List
+	optionsForm   *tview.Form
 	msgView       *tview.TextView
 
-	layout      int // 0: table, 1: table+details bottom, 2: table+details right
-	modalOpen   bool
-	activeModal string
+	layout       int // 0: table, 1: table+details bottom, 2: table+details right
+	mouseEnabled bool
+	modalOpen    bool
+	activeModal  string
 
 	mu         sync.Mutex
 	sys        sysinfo.Info
@@ -92,9 +94,10 @@ func Run(tr *i18n.Translator, opts Options) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runner{
 		tr: tr, app: app, version: opts.Version, th: th, themeID: th.ID,
-		saveTheme: st.SaveThemeEnabled(),
-		layout:    1,
-		selected:  map[string]bool{}, ctx: ctx, cancel: cancel, opts: opts,
+		saveTheme:    st.SaveThemeEnabled(),
+		mouseEnabled: st.MouseEnabledOn(),
+		layout:       1,
+		selected:     map[string]bool{}, ctx: ctx, cancel: cancel, opts: opts,
 	}
 	r.sys = sysinfo.Detect(opts.Branch, opts.Arch)
 	r.ms = mirrors.Default()
@@ -115,7 +118,7 @@ func Run(tr *i18n.Translator, opts Options) error {
 	r.initConfig()
 
 	app.SetRoot(r.build(), true)
-	app.EnableMouse(true)
+	app.EnableMouse(r.mouseEnabled)
 	r.render()
 	r.startTest()
 	go r.watchSignals()
@@ -152,6 +155,7 @@ func (r *Runner) build() *tview.Pages {
 	r.pages = tview.NewPages().
 		AddPage("main", root, true, true).
 		AddPage("themes", r.buildThemeModal(), true, false).
+		AddPage("options", r.buildOptionsModal(), true, false).
 		AddPage("help", r.buildHelpModal(), true, false).
 		AddPage("msg", r.buildMsgModal(), true, false)
 
@@ -189,6 +193,16 @@ func (r *Runner) mainBuild() {
 		SetBorderColor(tcell.GetColor(r.th.Borders))
 	r.table.SetBackgroundColor(tcell.GetColor(r.th.Background))
 	r.table.SetSelectedStyle(tcell.StyleDefault.Background(tcell.GetColor(r.th.HeaderBg)).Foreground(tcell.GetColor(r.th.Foreground)))
+	r.table.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		if action == tview.MouseLeftDoubleClick {
+			row, _ := r.table.GetSelection()
+			if row > 0 {
+				r.toggleRow(row)
+			}
+			return action, nil
+		}
+		return action, event
+	})
 
 	r.statusBar = tview.NewTextView().SetDynamicColors(true).SetWrap(false)
 	r.statusBar.SetBackgroundColor(tcell.GetColor(r.th.Background))
@@ -393,15 +407,20 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s/%s  [%s]Comment:[-] %s\n", r.th.Muted, r.tr.T("detailsBranch"), tview.Escape(branchType), tview.Escape(r.sys.Arch), r.th.Muted, tview.Escape(res.Mirror.Comment)))
 	}
 
-	desc := "Проверка: полнота секций, свежесть (Last-Modified), скорость pkglist.classic.xz. "
-	desc += "Sisyphus и p10/p11/... имеют разные пути; arm применяет конфиг только для текущей ветки/арх. "
-	desc += "http/https зависит от зеркала (mirror.mephi.ru — только http). mirror.yandex.ru включён, но может быть неконсистентен."
-	if r.tr.Lang() == i18n.EN {
-		desc = "Checks: section completeness, freshness (Last-Modified), pkglist.classic.xz speed. "
-		desc += "Sisyphus and p10/p11/... use different paths; arm applies config only for current branch/arch. "
-		desc += "http/https depends on mirror (mirror.mephi.ru is http-only). mirror.yandex.ru is included but may be inconsistent."
+	// show full reason for selected failed mirror
+	if idx >= 0 && idx < len(results) && !results[idx].OK && results[idx].Reason != "" {
+		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s\n", r.th.Red, r.tr.T("colStatus"), tview.Escape(results[idx].Reason)))
 	}
-	b.WriteString("\n[" + r.th.Muted + "]" + desc + "[-]")
+
+	legend := "Статусы: ok — рабочее; устарел — индекс старше лимита; нет секции — нет нужного пути/файла (HTTP/ошибка); fail — ошибка теста. "
+	legend += "Особенности: mirror.mephi.ru — только http; mirror.datacenter.by — только Sisyphus и p11; mirror.yandex.ru — включён, но возможны неконсистентные реплики (Hash Sum mismatch). "
+	legend += "Мёртвые/нестандартные зеркала не включаются. Sisyphus и p10/p11 используют разные пути репозиториев."
+	if r.tr.Lang() == i18n.EN {
+		legend = "Statuses: ok — working; stale — index older than limit; no section — missing repo path/file (HTTP/error); fail — test error. "
+		legend += "Peculiarities: mirror.mephi.ru — http only; mirror.datacenter.by — Sisyphus and p11 only; mirror.yandex.ru — included but may have inconsistent replicas (Hash Sum mismatch). "
+		legend += "Dead/non-standard mirrors are not included. Sisyphus and p10/p11 use different repository paths."
+	}
+	b.WriteString("\n[" + r.th.Muted + "]" + legend + "[-]")
 	r.detailView.SetText(b.String())
 }
 
@@ -442,6 +461,16 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 			status = res.Reason
 			if status == "" {
 				status = r.tr.T("fail")
+			}
+			low := strings.ToLower(status)
+			if strings.Contains(low, "нет секции") {
+				status = "no section"
+				if r.tr.Lang() == i18n.RU {
+					status = "нет секции"
+				}
+			} else if len([]rune(status)) > 16 {
+				rs := []rune(status)
+				status = string(rs[:15]) + "…"
 			}
 			statusColor = r.th.Red
 		} else if res.Stale {
@@ -488,6 +517,7 @@ func (r *Runner) footerText() string {
 		{"-", r.tr.T("footerNone")},
 		{"s", r.tr.T("footerTheme")},
 		{"l", r.tr.T("footerLayout")},
+		{"o", r.tr.T("footerOptions")},
 		{"h", r.tr.T("footerHelp")},
 		{"q", r.tr.T("footerQuit")},
 	}
@@ -571,6 +601,9 @@ func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		return nil
 	case 'l':
 		r.cycleLayout()
+		return nil
+	case 'o':
+		r.openOptionsModal()
 		return nil
 	case 'h', '?':
 		r.openHelpModal()
@@ -673,6 +706,10 @@ func (r *Runner) startTest() {
 
 func (r *Runner) toggleCurrent() {
 	row, _ := r.table.GetSelection()
+	r.toggleRow(row)
+}
+
+func (r *Runner) toggleRow(row int) {
 	if row <= 0 {
 		return
 	}
@@ -843,6 +880,19 @@ func (r *Runner) openThemeModal() {
 	r.app.SetFocus(r.themeList)
 }
 
+func (r *Runner) openOptionsModal() {
+	r.modalOpen = true
+	r.activeModal = "options"
+	if r.optionsForm != nil {
+		// sync checkbox
+		if cb, ok := r.optionsForm.GetFormItem(0).(*tview.Checkbox); ok {
+			cb.SetChecked(r.mouseEnabled)
+		}
+	}
+	r.pages.ShowPage("options")
+	r.app.SetFocus(r.optionsForm)
+}
+
 func (r *Runner) openHelpModal() {
 	r.modalOpen = true
 	r.activeModal = "help"
@@ -854,6 +904,7 @@ func (r *Runner) closeModal() {
 		// restore if not applied - we apply on enter; on esc keep current
 	}
 	r.pages.HidePage("themes")
+	r.pages.HidePage("options")
 	r.pages.HidePage("help")
 	r.pages.HidePage("msg")
 	r.modalOpen = false
@@ -944,6 +995,28 @@ func (r *Runner) buildThemeModal() tview.Primitive {
 	return centeredModal(newModalBox(content, r.tr.T("themeTitle"), r.th), 60, 16, r.th.Background)
 }
 
+func (r *Runner) buildOptionsModal() tview.Primitive {
+	r.optionsForm = tview.NewForm()
+	r.optionsForm.SetBackgroundColor(tcell.GetColor(r.th.ModalBg))
+	r.optionsForm.SetFieldBackgroundColor(tcell.GetColor(r.th.HeaderBg))
+	r.optionsForm.SetFieldTextColor(tcell.GetColor(r.th.Foreground))
+	r.optionsForm.SetLabelColor(tcell.GetColor(r.th.Foreground))
+	r.optionsForm.SetButtonBackgroundColor(tcell.GetColor(r.th.HeaderBg))
+	r.optionsForm.SetButtonTextColor(tcell.GetColor(r.th.Foreground))
+	r.optionsForm.AddCheckbox(r.tr.T("optMouse"), r.mouseEnabled, func(checked bool) {
+		r.mouseEnabled = checked
+		r.app.EnableMouse(checked)
+		st, _ := settings.Load()
+		v := checked
+		st.MouseEnabled = &v
+		_ = settings.Save(st)
+	})
+	r.optionsForm.AddButton("OK", func() { r.closeModal() })
+	r.optionsForm.SetCancelFunc(func() { r.closeModal() })
+	box := newModalBox(r.optionsForm, r.tr.T("optionsTitle"), r.th)
+	return centeredModal(box, 50, 9, r.th.Background)
+}
+
 func (r *Runner) buildHelpModal() tview.Primitive {
 	lines := []string{
 		r.tr.T("helpRetest"),
@@ -954,6 +1027,7 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 		r.tr.T("helpNone"),
 		r.tr.T("helpSkin"),
 		r.tr.T("helpLayout"),
+		r.tr.T("helpOptions"),
 		r.tr.T("helpHelp"),
 		r.tr.T("helpQuit"),
 	}
