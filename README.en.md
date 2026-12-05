@@ -65,7 +65,6 @@ TUI app for testing ALT Linux repository mirrors, ranking them by speed, and app
         └── tui.go              # Main TUI: ranking table, modals, apply/rollback
 ```
 
-Local file (not in git): `CONTEXT.md` — working project context.
 
 ### Where mirrors are defined
 
