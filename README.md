@@ -65,7 +65,6 @@ English version: [README.en.md](README.en.md)
         └── tui.go              # Основной TUI: таблица рейтинга, модалки, apply/rollback
 ```
 
-Локальный файл (не в git): `CONTEXT.md` — рабочий контекст проекта.
 
 ### Где прописаны зеркала для перебора
 
@@ -337,7 +336,7 @@ rpmlint .gear/arm.spec
 2. Подготовить gear-репозиторий: `.gear/rules`, `.gear/arm.spec`, changelog.
 3. Создать подписанный тег версии: `git tag -s v1.0.0-alt1`.
 4. Отправить в git.altlinux.org/gears/a/arm.git (или ваш namespace по правилам ALT).
-5. Собрать/отправить задачу в Сизиф через `gear-buildreq`/task workflow, принятый в ALT.
+5. Собрать/отправить задачу в Sisyphus через `gear-buildreq`/task workflow, принятый в ALT.
 
 Актуальные правила именования, групп, changelog, сборки и отправки всегда
 проверяйте по документации ALT и политике репозитория Sisyphus.
