@@ -12,10 +12,13 @@ jobs:
   goreleaser:
     runs-on: ubuntu-latest
     steps:
+      # actions/checkout does not handle SHA-256 repositories yet.
       - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git -c protocol.version=2 fetch --prune --no-recurse-submodules --tags origin "+refs/heads/*:refs/remotes/origin/*" "+${GITHUB_REF}:${GITHUB_REF}"
+          git checkout --force "${GITHUB_SHA}"
 
       - name: Set up Go
         uses: actions/setup-go@v5
