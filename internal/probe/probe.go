@@ -268,7 +268,10 @@ func probeRange(ctx context.Context, client *http.Client, url string, timeout ti
 	return true, lm, ""
 }
 
-// measureSpeed скачивает файл до maxTime и возвращает объём/время для расчёта MB/s.
+const speedTestBytes int64 = 4 * 1024 * 1024 // фиксированный объём для сравнимости зеркал
+
+// measureSpeed скачивает часть файла (до speedTestBytes или maxTime) и возвращает объём/время для расчёта MB/s.
+// Используется Range-запрос для стабильности; если сервер игнорирует Range, чтение ограничивается локально.
 func measureSpeed(ctx context.Context, client *http.Client, url string, maxTime time.Duration) (speedResult, float64, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, maxTime)
 	defer cancel()
@@ -277,6 +280,7 @@ func measureSpeed(ctx context.Context, client *http.Client, url string, maxTime 
 		return speedResult{}, 0, err
 	}
 	req.Header.Set("User-Agent", "arm/1.0")
+	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", speedTestBytes-1))
 	start := time.Now()
 	resp, err := client.Do(req)
 	conn := time.Since(start).Seconds()
@@ -290,8 +294,13 @@ func measureSpeed(ctx context.Context, client *http.Client, url string, maxTime 
 	}
 	buf := make([]byte, 64*1024)
 	var n int64
-	for {
-		nr, er := resp.Body.Read(buf)
+	limit := speedTestBytes
+	for n < limit {
+		want := len(buf)
+		if rem := limit - n; rem < int64(want) {
+			want = int(rem)
+		}
+		nr, er := resp.Body.Read(buf[:want])
 		if nr > 0 {
 			n += int64(nr)
 		}

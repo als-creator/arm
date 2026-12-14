@@ -272,20 +272,16 @@ func (r *Runner) mainBuild() {
 }
 
 func (r *Runner) mainFlex() tview.Primitive {
-	// Высота таблицы: 1 заголовок + N зеркал + 2 строки рамки.
-	// Пример: 10 зеркал => 11 строк контента (заголовок+10) + 2 рамки = 13 строк виджета.
-	tableH := len(r.ms) + 3
-	if tableH < 5 {
-		tableH = 5
-	}
 	// Панель деталей: минимум для графика, данных зеркала и легенды.
 	detailH := 14
 	var content tview.Primitive
 	switch r.layout {
 	case 1: // table + details bottom
+		// Таблица получает лишнее пространство, детали — фиксированную высоту,
+		// чтобы не было большой пустой области под деталями.
 		content = tview.NewFlex().SetDirection(tview.FlexRow).
-			AddItem(r.table, tableH, 0, true).
-			AddItem(r.detailView, detailH, 1, false)
+			AddItem(r.table, 0, 1, true).
+			AddItem(r.detailView, detailH, 0, false)
 	case 2: // table + details right
 		content = tview.NewFlex().SetDirection(tview.FlexColumn).
 			AddItem(r.table, 0, 3, true).
@@ -530,6 +526,13 @@ func (r *Runner) renderDetail(results, rawResults []probe.Result) {
 			b.WriteString(fmt.Sprintf("[%s]%s:[-] %s\n", r.th.Muted, label, lm))
 		}
 		b.WriteString(fmt.Sprintf("[%s]%s:[-] %s/%s  [%s]Comment:[-] %s\n", r.th.Muted, r.tr.T("detailsBranch"), tview.Escape(branchType), tview.Escape(r.sys.Arch), r.th.Muted, tview.Escape(res.Mirror.Comment)))
+		if res.Mirror.Host == "mirror.yandex.ru" {
+			msg := "Предупреждение: известны случаи неконсистентных реплик (Hash Sum mismatch)."
+			if r.tr.Lang() == i18n.EN {
+				msg = "Warning: known inconsistent replicas (Hash Sum mismatch)."
+			}
+			b.WriteString(fmt.Sprintf("[%s]%s[-]\n", r.th.Accent2, tview.Escape(msg)))
+		}
 	}
 
 	// show full reason for selected failed mirror

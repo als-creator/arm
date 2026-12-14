@@ -89,7 +89,7 @@ func Default() []Mirror {
 		{Host: "distrib-coffee.ipsl.jussieu.fr", DistDir: "/pub/linux/altlinux", Comment: "IPSL (Париж, Франция)"},
 		{Host: "mirror.truenetwork.ru", DistDir: "/altlinux", Comment: "TrueNetwork"},
 		{Host: "mirror.cs.msu.ru", DistDir: "/alt", Comment: "МГУ им. Ломоносова"},
-		{Host: "mirror.eterfund.ru", DistDir: "/mirror.yandex.ru/altlinux", Comment: "EterFund (зеркало Яндекса)"},
+		{Host: "mirror.eterfund.ru", DistDir: "/mirror.yandex.ru/altlinux", Comment: "EterFund"},
 		{Host: "mirror.mephi.ru", DistDir: "/ALTLinux", Comment: "НИЯУ МИФИ (только http)"},
 		{Host: "download.basealt.ru", DistDir: "/pub/distributions/ALTLinux", Comment: "Базальт СПО"},
 		{Host: "download.etersoft.ru", DistDir: "/pub/ALTLinux", Comment: "Etersoft"},
