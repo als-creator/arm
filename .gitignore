@@ -1,0 +1,30 @@
+# Бинарники и артефакты сборки
+/arm
+/arm.exe
+/arm_*
+/dist/
+/build/
+*.test
+*.out
+coverage.*
+
+# Логи и временные файлы
+*.log
+/tmp/
+/.cache/
+
+# Рабочие файлы
+roadmap.txt
+CONTEXT.md
+AGENTS.md
+FORK.md
+STYLE.md
+NOTES.md
+*.local.md
+notes/
+
+# Редакторы и ОС
+.idea/
+.vscode/
+.DS_Store
+*.swp
