@@ -84,6 +84,9 @@ type Runner struct {
 	cancel     context.CancelFunc
 	testCancel context.CancelFunc
 	opts       Options
+
+	keys    map[KeyAction]rune
+	keyErrs []string
 }
 
 // Run запускает TUI: загружает настройки, строит UI, стартует автотест и блокирует до выхода.
@@ -110,6 +113,7 @@ func Run(tr *i18n.Translator, opts Options) error {
 	if !opts.AllowStale && st.AllowStale != nil {
 		opts.AllowStale = *st.AllowStale
 	}
+	keys, keyErrs := ResolveKeyMap(st.Keys)
 	r := &Runner{
 		tr: tr, app: app, version: opts.Version, th: th, themeID: th.ID,
 		saveTheme:    st.SaveThemeEnabled(),
@@ -117,6 +121,8 @@ func Run(tr *i18n.Translator, opts Options) error {
 		speedUnit:    st.SpeedUnitOrDefault(),
 		layout:       1,
 		selected:     map[string]bool{}, ctx: ctx, cancel: cancel, opts: opts,
+		keys:    keys,
+		keyErrs: keyErrs,
 	}
 	r.sys = sysinfo.Detect(opts.Branch, opts.Arch)
 	r.ms = mirrors.Default()
@@ -161,6 +167,27 @@ func (r *Runner) initConfig() {
 		r.cfg = aptcfg.BuildDefault(dir, r.relpaths)
 	}
 	r.legacyWarnings = aptcfg.CheckLegacySourcesList("/etc/apt/sources.list", r.cfg)
+}
+
+// reloadSys переопределяет ветку/архитектуру (пусто = авто), перечитывает конфиг и сбрасывает результаты.
+func (r *Runner) reloadSys() {
+	r.mu.Lock()
+	if r.testCancel != nil {
+		r.testCancel()
+		r.testCancel = nil
+	}
+	r.sys = sysinfo.Detect(r.opts.Branch, r.opts.Arch)
+	r.initConfig()
+	r.results = nil
+	r.rawResults = nil
+	r.selected = map[string]bool{}
+	r.lastMsg = ""
+	r.lastErr = ""
+	r.testing = false
+	r.testDone = 0
+	r.testTotal = 0
+	r.mu.Unlock()
+	r.render()
 }
 
 // build собирает корневые страницы TUI (main/themes/options/help/msg).
@@ -644,40 +671,36 @@ func (r *Runner) renderTable(results []probe.Result, selected map[string]bool) {
 	r.updatingTable = false
 }
 
-type keyBinding struct {
-	key  string
-	desc string
-}
-
 func (r *Runner) keyBindings() []keyBinding {
 	ru := r.tr.Lang() == i18n.RU
-	if ru {
-		return []keyBinding{
-			{"r/t", "тест"},
-			{"a", "применить"},
-			{"b", "откат"},
-			{"Space/Enter", "выбрать"},
-			{"*", "все"},
-			{"-", "снять"},
-			{"s", "скин"},
-			{"l/Tab/←→", "макет"},
-			{"o", "опции"},
-			{"h/?", "справка"},
-			{"q/Esc", "выход"},
+	desc := func(ruText, enText string) string {
+		if ru {
+			return ruText
 		}
+		return enText
 	}
+	testKey := string(r.KeyFor(ActionTest))
+	if r.KeyFor(ActionTest) == 'r' && r.actionForKey('t') == "" {
+		testKey = "r/t"
+	}
+	helpKey := string(r.KeyFor(ActionHelp))
+	if r.KeyFor(ActionHelp) == 'h' {
+		helpKey = "h/?"
+	}
+	quitKey := string(r.KeyFor(ActionQuit))
+	quitKey = quitKey + "/Esc"
 	return []keyBinding{
-		{"r/t", "test"},
-		{"a", "apply"},
-		{"b", "rollback"},
-		{"Space/Enter", "toggle"},
-		{"*", "all"},
-		{"-", "none"},
-		{"s", "skin"},
-		{"l/Tab/←→", "layout"},
-		{"o", "options"},
-		{"h/?", "help"},
-		{"q/Esc", "quit"},
+		{testKey, desc("тест", "test")},
+		{string(r.KeyFor(ActionApply)), desc("применить", "apply")},
+		{string(r.KeyFor(ActionRollback)), desc("откат", "rollback")},
+		{"Space/Enter", desc("выбрать", "toggle")},
+		{"*", desc("все", "all")},
+		{"-", desc("снять", "none")},
+		{string(r.KeyFor(ActionTheme)), desc("скин", "skin")},
+		{string(r.KeyFor(ActionLayout)) + "/Tab/←→", desc("макет", "layout")},
+		{string(r.KeyFor(ActionOptions)), desc("опции", "options")},
+		{helpKey, desc("справка", "help")},
+		{quitKey, desc("выход", "quit")},
 	}
 }
 
@@ -693,7 +716,17 @@ func (r *Runner) footerText() string {
 // handleKey — глобальный обработчик клавиш; нормализует хоткеи через hotkey().
 func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	if r.modalOpen {
-		if event.Key() == tcell.KeyEscape || hotkey(event) == 'q' || hotkey(event) == 'h' {
+		// В модалке настроек есть текстовые поля — не перехватываем символы.
+		if r.activeModal == "options" {
+			if event.Key() == tcell.KeyEscape {
+				r.closeModal()
+				return nil
+			}
+			return event
+		}
+		hk := hotkey(event)
+		if event.Key() == tcell.KeyEscape || r.actionForKey(hk) == ActionQuit || r.actionForKey(hk) == ActionHelp || hk == 'q' || hk == 'h' {
+			// Esc/quit/help закрывают модалку (q/h оставлены для совместимости).
 			r.closeModal()
 			return nil
 		}
@@ -710,15 +743,15 @@ func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 				r.applyThemeChoice()
 				return nil
 			}
-			if hotkey(event) == 'k' {
+			if hk == 'k' {
 				moveList(r.themeList, -1)
 				return nil
 			}
-			if hotkey(event) == 'j' {
+			if hk == 'j' {
 				moveList(r.themeList, 1)
 				return nil
 			}
-			if hotkey(event) == 's' {
+			if r.actionForKey(hk) == ActionTheme || hk == 's' {
 				r.toggleSaveTheme()
 				r.rebuild()
 				r.openThemeModal()
@@ -744,19 +777,9 @@ func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 		return nil
 	case tcell.KeyRune:
 	}
-	switch hotkey(event) {
-	case 'q':
-		r.app.Stop()
-		return nil
-	case 'r', 't':
-		r.startTest()
-		return nil
-	case 'a':
-		r.applySelected()
-		return nil
-	case 'b':
-		r.doRollback()
-		return nil
+	hk := hotkey(event)
+	// Спец-клавиши, не переназначаются.
+	switch hk {
 	case ' ':
 		r.toggleCurrent()
 		return nil
@@ -766,21 +789,39 @@ func (r *Runner) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	case '-':
 		r.selectAll(false)
 		return nil
-	case 's':
-		r.openThemeModal()
-		return nil
-	case 'l':
-		r.cycleLayout()
-		return nil
-	case 'o':
-		r.openOptionsModal()
-		return nil
-	case 'h', '?':
+	case '?':
 		r.openHelpModal()
 		return nil
 	}
-	if event.Key() == tcell.KeyRune && event.Rune() == ' ' {
-		r.toggleCurrent()
+	// Совместимость: 't' запускает тест, если это дефолтный алиас и не занят другим действием.
+	if hk == 't' && r.KeyFor(ActionTest) == 'r' && r.actionForKey('t') == "" {
+		r.startTest()
+		return nil
+	}
+	switch r.actionForKey(hk) {
+	case ActionQuit:
+		r.app.Stop()
+		return nil
+	case ActionTest:
+		r.startTest()
+		return nil
+	case ActionApply:
+		r.applySelected()
+		return nil
+	case ActionRollback:
+		r.doRollback()
+		return nil
+	case ActionTheme:
+		r.openThemeModal()
+		return nil
+	case ActionLayout:
+		r.cycleLayout()
+		return nil
+	case ActionOptions:
+		r.openOptionsModal()
+		return nil
+	case ActionHelp:
+		r.openHelpModal()
 		return nil
 	}
 	return event
@@ -1079,13 +1120,11 @@ func (r *Runner) openThemeModal() {
 func (r *Runner) openOptionsModal() {
 	r.modalOpen = true
 	r.activeModal = "options"
-	if r.optionsForm != nil {
-		// sync checkbox
-		if cb, ok := r.optionsForm.GetFormItem(0).(*tview.Checkbox); ok {
-			cb.SetChecked(r.mouseEnabled)
-		}
+	// Пересобираем форму, чтобы значения (в т.ч. ветка/арх после автоопределения) были актуальны.
+	if r.pages != nil {
+		r.pages.RemovePage("options")
+		r.pages.AddPage("options", r.buildOptionsModal(), true, true)
 	}
-	r.pages.ShowPage("options")
 	r.app.SetFocus(r.optionsForm)
 }
 
@@ -1294,6 +1333,37 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		}
 	})
 
+	// Ветка/архитектура: пустое значение = автоопределение.
+	lblBranch := "Ветка (пусто=авто)"
+	lblArch := "Архитектура (пусто=авто)"
+	if r.tr.Lang() == i18n.EN {
+		lblBranch = "Branch (empty=auto)"
+		lblArch = "Arch (empty=auto)"
+	}
+	branchVal := r.opts.Branch
+	archVal := r.opts.Arch
+	r.optionsForm.AddInputField(lblBranch, branchVal, 16, nil, func(v string) { branchVal = strings.TrimSpace(v) })
+	r.optionsForm.AddInputField(lblArch, archVal, 16, nil, func(v string) { archVal = strings.TrimSpace(v) })
+
+	// Переназначение клавиш (один символ). Пусто = дефолт.
+	keyVals := map[KeyAction]string{}
+	for _, d := range keyDefs {
+		cur := r.KeyFor(d.Action)
+		keyVals[d.Action] = string(cur)
+		label := d.LabelRU
+		if r.tr.Lang() == i18n.EN {
+			label = d.LabelEN
+		}
+		label = "Клавиша: " + label
+		if r.tr.Lang() == i18n.EN {
+			label = "Key: " + d.LabelEN
+		}
+		action := d.Action
+		r.optionsForm.AddInputField(label, keyVals[action], 4, func(text string, _ rune) bool { return len([]rune(text)) <= 1 }, func(v string) {
+			keyVals[action] = strings.TrimSpace(v)
+		})
+	}
+
 	cfgPath, _ := settings.ConfigPath()
 	r.optionsForm.AddTextView(lblCfg, cfgPath, 0, 1, true, false)
 
@@ -1310,8 +1380,23 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		if parallel > 32 {
 			parallel = 32
 		}
-		// Если параметры теста изменились — перезапускаем тест с новыми настройками.
+		// Валидация переназначения клавиш: конфликты не применяются.
+		overrides := map[string]string{}
+		for a, v := range keyVals {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				continue
+			}
+			overrides[string(a)] = v
+		}
+		newKeys, keyErrs := ResolveKeyMap(overrides)
+		if len(keyErrs) > 0 {
+			r.showMsg(strings.Join(keyErrs, "\n"), true)
+			return
+		}
+		// Если параметры теста или ветка/арх изменились — перезапускаем тест/перезагружаем конфиг.
 		needRetest := r.opts.AllowStale != allowStale || r.opts.MaxAgeHours != maxAge || r.opts.MaxTime != maxTime || r.opts.Parallel != parallel
+		needReload := r.opts.Branch != branchVal || r.opts.Arch != archVal
 		r.mouseEnabled = mouse
 		r.saveTheme = saveTheme
 		r.opts.AllowStale = allowStale
@@ -1319,6 +1404,10 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		r.opts.MaxTime = maxTime
 		r.opts.Parallel = parallel
 		r.speedUnit = selectedSpeed
+		r.opts.Branch = branchVal
+		r.opts.Arch = archVal
+		r.keys = newKeys
+		r.keyErrs = nil
 		r.app.EnableMouse(mouse)
 		st, _ := settings.Load()
 		st.MouseEnabled = &mouse
@@ -1328,6 +1417,17 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		st.MaxTimeSec = maxTime
 		st.Parallel = parallel
 		st.SpeedUnit = selectedSpeed
+		// Сохраняем только нестандартные клавиши.
+		st.Keys = map[string]string{}
+		defs := DefaultKeyMap()
+		for a, rv := range newKeys {
+			if def, ok := defs[a]; !ok || def != rv {
+				st.Keys[string(a)] = string(rv)
+			}
+		}
+		if len(st.Keys) == 0 {
+			st.Keys = nil
+		}
 		if !saveTheme {
 			st.Theme = ""
 		} else {
@@ -1335,7 +1435,10 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 		}
 		_ = settings.Save(st)
 		r.closeModal()
-		if needRetest {
+		if needReload {
+			r.reloadSys()
+		}
+		if needRetest || needReload {
 			r.startTest()
 		}
 	})
@@ -1346,7 +1449,7 @@ func (r *Runner) buildOptionsModal() tview.Primitive {
 	r.optionsForm.AddButton(cancelLabel, func() { r.closeModal() })
 	r.optionsForm.SetCancelFunc(func() { r.closeModal() })
 	box := newModalBox(r.optionsForm, r.tr.T("optionsTitle"), r.th)
-	return centeredModal(box, 72, 20, r.th.Background)
+	return centeredModal(box, 76, 28, r.th.Background)
 }
 
 func (r *Runner) buildHelpModal() tview.Primitive {
@@ -1362,7 +1465,7 @@ func (r *Runner) buildHelpModal() tview.Primitive {
 		keyLines = append(keyLines, fmt.Sprintf("  %-14s — %s", b.key, b.desc))
 	}
 	if ru {
-		keyLines = append(keyLines, "  (в модалке тем: s — сохранять скин вкл/выкл)")
+		keyLines = append(keyLines, fmt.Sprintf("  (в модалке тем: %s — сохранять скин вкл/выкл)", string(r.KeyFor(ActionTheme))))
 	} else {
 		keyLines = append(keyLines, "  (in theme modal: s toggles save skin)")
 	}

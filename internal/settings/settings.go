@@ -10,14 +10,15 @@ import (
 
 // Settings — сохраняемые между запусками настройки.
 type Settings struct {
-	Theme        string `json:"theme,omitempty"`
-	SaveTheme    *bool  `json:"save_theme,omitempty"`
-	MouseEnabled *bool  `json:"mouse_enabled,omitempty"`
-	MaxAgeHours  int    `json:"max_age_hours,omitempty"`
-	MaxTimeSec   int    `json:"max_time_sec,omitempty"`
-	Parallel     int    `json:"parallel,omitempty"`
-	AllowStale   *bool  `json:"allow_stale,omitempty"`
-	SpeedUnit    string `json:"speed_unit,omitempty"` // mbit, mbs, kbit, kbs
+	Theme        string            `json:"theme,omitempty"`
+	SaveTheme    *bool             `json:"save_theme,omitempty"`
+	MouseEnabled *bool             `json:"mouse_enabled,omitempty"`
+	MaxAgeHours  int               `json:"max_age_hours,omitempty"`
+	MaxTimeSec   int               `json:"max_time_sec,omitempty"`
+	Parallel     int               `json:"parallel,omitempty"`
+	AllowStale   *bool             `json:"allow_stale,omitempty"`
+	SpeedUnit    string            `json:"speed_unit,omitempty"` // mbit, mbs, kbit, kbs
+	Keys         map[string]string `json:"keys,omitempty"`       // action -> key (rune or name)
 }
 
 // SpeedUnitOrDefault возвращает единицу скорости (по умолчанию mbit/s).
