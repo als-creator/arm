@@ -17,6 +17,13 @@ TUI app for testing ALT Linux repository mirrors, ranking them by speed, and app
 - Supports color themes; settings are saved to `~/.config/arm/config.json`.
 - Includes all default mirrors, including `mirror.yandex.ru`.
 
+### Measurement methodology
+
+- For each mirror and protocol (`https`/`http`), arm checks availability of `base/pkglist.classic.xz` for all relevant `relpath` values (branch/arch, including `noarch` and `x86_64-i586` where applicable).
+- Freshness is determined from HTTP `Last-Modified` of all checked `pkglist.classic.xz` files: missing header means `unknown`; if section timestamps differ by more than 24 hours, it is marked as `mismatch`; age is based on the oldest section.
+- Speed is measured by downloading `pkglist.classic.xz` (main `relpath`) with an HTTP `Range` request up to 4 MiB (or until `--max-time`). If the server ignores `Range`, reading is limited locally to the same cap. Ranking uses average speed over the actually downloaded bytes.
+- By default, stale/`unknown`/`mismatch` mirrors are excluded from the top ranking (`--allow-stale` changes this).
+
 ### Stack
 
 | Technology | Purpose |
